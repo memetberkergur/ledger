@@ -1,0 +1,233 @@
+import { changeBudget, loadBudget } from "./budget-store.js?v=1.0.0";
+import { kinds, currentMonth, monthLabel, shift, toCents, money, cardBalance } from "./model.js?v=1.0.0";
+import { home, records, banking, bankStatement, savingView, esc } from "./views.js?v=1.0.0";
+import { entryForm, readEntry, profileForm, pdfForm, importForm, cardPaymentForm } from "./forms.js?v=1.0.0";
+
+const main = document.querySelector("#main");
+const modal = document.querySelector("#modal");
+const notification = document.querySelector("#toast");
+const views = { home, records, banks: banking, savings: savingView };
+let state;
+let tab = "home";
+let month = currentMonth();
+let timer;
+let returnFocus;
+
+function toast(message) {
+  notification.textContent = message;
+  clearTimeout(timer);
+  timer = setTimeout(() => { notification.textContent = ""; }, 4500);
+}
+function render() {
+  const expanded = new Set([...main.querySelectorAll("details[data-group][open]")]
+    .map(group => group.dataset.group));
+  const profileButton = document.querySelector("#profile");
+  profileButton.hidden = false;
+  main.innerHTML = views[tab](state, month);
+  document.querySelector("nav").hidden = false;
+  profileButton.textContent = state.profile.name ?
+    state.profile.name[0].toLocaleUpperCase("tr") : "◎";
+  document.querySelectorAll("[data-tab]").forEach(button => {
+    button.setAttribute("aria-current", button.dataset.tab === tab ? "page" : "false");
+  });
+  main.querySelectorAll("[data-partial]").forEach(tick => { tick.indeterminate = true; });
+  main.querySelectorAll("details[data-group]").forEach(group => { group.open = expanded.has(group.dataset.group); });
+}
+function close() {
+  modal.hidden = true;
+  modal.innerHTML = "";
+  document.body.classList.remove("sheet-open");
+  if (returnFocus?.isConnected) returnFocus.focus();
+}
+function sheet(title, html, submit) {
+  if (modal.hidden) returnFocus = document.activeElement;
+  modal.innerHTML = '<section class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">' +
+    '<header><h2 id="sheet-title">' + esc(title) + '</h2>' +
+    '<button class="soft" data-action="close" aria-label="Kapat">×</button></header>' +
+    html + '<p class="error" role="alert"></p></section>';
+  modal.hidden = false;
+  document.body.classList.add("sheet-open");
+  const form = modal.querySelector("form");
+  modal.querySelector("[data-action=close]").focus();
+  if (!form) return;
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = form.querySelector('[type="submit"]') || form.querySelector("button:last-child");
+    const errorElement = modal.querySelector(".error");
+    errorElement.textContent = "";
+    if (button) button.disabled = true;
+    try {
+      await submit(new FormData(form));
+    } catch (error) {
+      errorElement.textContent = error.message;
+      errorElement.scrollIntoView({ block: "nearest" });
+    } finally {
+      if (button) button.disabled = false;
+    }
+  });
+}
+async function change(path, body, message) {
+  state = await changeBudget(path, body);
+  render();
+  if (message) toast(message);
+}
+function profile() {
+  sheet("Profil ve hedef", profileForm(state.profile), async data => {
+    await change("profile", { name: data.get("name"), target: toCents(data.get("target")) }, "Profil kaydedildi.");
+    close();
+  });
+}
+function editor(entry) {
+  const cards = state.entries.filter(row => row.kind === "card");
+  const creating = !entry.id;
+  sheet(creating ? "Yeni kayıt" : kinds[entry.kind] + " düzenle", entryForm(entry, cards, creating), async data => {
+    await change("entries", { entries: [readEntry(data, entry)] }, "Kayıt kaydedildi.");
+    close();
+  });
+  const type = modal.querySelector('[name="kind"]');
+  type?.addEventListener("change", () => {
+    const draft = Object.fromEntries(new FormData(type.form));
+    editor({ title: draft.title, month: draft.month, amount: draft.amount ? toCents(draft.amount) : undefined,
+      kind: type.value });
+  });
+}
+function pdf(card) {
+  sheet(card.title + " · PDF ekstre", pdfForm(), async data => {
+    const { previewPdf } = await import("./pdf-preview.js?v=1.0.0");
+    const { rows, digest, month: detected, total, bank } = await previewPdf(data.get("pdf"));
+    const cards = state.entries.filter(row => row.kind === "card");
+    const matching = cards.filter(row => row.bank === bank);
+    const selectedCard = !bank || bank === card.bank ? card.id : matching.length === 1 ? matching[0].id : "";
+    const context = { label: detected ? monthLabel(detected) : "", totalLabel: total == null ? "" : money(total),
+      cards, selectedCard, bank };
+    sheet("Ekstre önizleme", importForm(rows, context), async selected => {
+      const statementMonth = detected || selected.get("month");
+      const destination = cards.find(row => row.id === selected.get("card"));
+      if (!destination) throw new Error("Ekstrenin kaydedileceği kartı seçin.");
+      const entries = rows.flatMap((row, index) => {
+        if (!selected.has("use" + index)) return [];
+        const read = name => selected.get(name + index);
+        const count = Number(read("total"));
+        const step = Number(read("index"));
+        return [{
+          id: destination.id + "-" + digest + "-" + index, kind: count > 1 ? "installment" : "expense",
+          title: read("title"), amount: toCents(read("amount")), month: statementMonth,
+          months: count, index: step, category: read("category"), card: destination.id,
+          sourceDate: row.date, sourceTitle: row.title,
+        }];
+      });
+      if (!entries.length) throw new Error("En az bir işlem seçin.");
+      const status = selected.get("paid");
+      const due = total ?? entries.reduce((sum, row) => sum + row.amount, 0);
+      const paid = status === "yes" ? due : status === "partial" ? toCents(selected.get("partial")) : 0;
+      if (status === "partial" && !(paid > 0 && paid < due)) {
+        throw new Error("Kısmi ödeme sıfırdan büyük, ekstre borcundan küçük olmalı.");
+      }
+      const statement = { card: destination.id, month: statementMonth, total, paid, sourceDigest: digest };
+      state = await changeBudget("entries", { entries, import: true, statement });
+      month = statementMonth;
+      tab = "home";
+      render();
+      toast(destination.title + " ekstresi · " + monthLabel(statementMonth));
+      close();
+    });
+    modal.querySelector('[name="paid"]').addEventListener("change", event => {
+      const partial = modal.querySelector("[data-partial-amount]");
+      partial.hidden = event.target.value !== "partial";
+      partial.querySelector("input").required = !partial.hidden;
+    });
+  });
+}
+const actions = {
+  profile, close,
+  prev: () => { month = shift(month, -1); render(); },
+  next: () => { month = shift(month, 1); render(); },
+  add: kind => editor({ kind: kind || "salary", month }),
+  edit: key => editor(state.entries.find(row => row.id === key)),
+  pdf: key => pdf(state.entries.find(row => row.id === key)),
+  statement: key => {
+    const card = state.entries.find(row => row.id === key);
+    sheet(card.title + " Ekstresi · " + monthLabel(month), bankStatement(state, card, month));
+  },
+  "record-card-payment": key => {
+    const card = state.entries.find(row => row.id === key);
+    const balance = cardBalance(state, key, month);
+    sheet(card.title + " · " + monthLabel(month), cardPaymentForm(balance), async values => {
+      const paid = toCents(values.get("paid"));
+      if (paid > balance.due) throw new Error("Ödenen tutar o ayın toplam borcunu aşamaz.");
+      await change("card-payment", { card: key, month, paid }, "Ödeme kaydedildi.");
+      actions.statement(key);
+    });
+  },
+  manual: key => editor({ kind: "expense", month, card: key, title: "Kart ödemesi" }),
+  delete: async key => {
+    if (!window.confirm("Bu kayıt ve ödeme işaretleri silinsin mi?")) return;
+    await change("delete", { id: key }, "Kayıt silindi.");
+    close();
+  },
+};
+document.querySelector("#profile").addEventListener("click", () => state && profile());
+document.addEventListener("click", async event => {
+  if (event.target === modal) close();
+  const button = event.target.closest("button");
+  if (!button || !state) return;
+  if (button.dataset.tab) {
+    tab = button.dataset.tab;
+    render();
+    window.scrollTo(0, 0);
+  }
+  const action = actions[button.dataset.action];
+  if (action) {
+    try { await action(button.dataset.id); }
+    catch (error) { toast(error.message); }
+  }
+});
+document.addEventListener("change", async event => {
+  const tick = event.target;
+  const card = tick.dataset.cardPayment;
+  if (!tick.dataset.payment && !card) return;
+  tick.disabled = true;
+  try {
+    if (card) await change("card-payment", { card, month, paid: tick.checked ? Number(tick.dataset.due) : 0 });
+    else await change("payment", { id: tick.dataset.payment, paid: tick.checked });
+  }
+  catch (error) {
+    tick.checked = !tick.checked;
+    tick.indeterminate = tick.dataset.partial === "true";
+    toast(error.message);
+  } finally { tick.disabled = false; }
+});
+document.addEventListener("keydown", event => {
+  if (modal.hidden) return;
+  if (event.key === "Escape") close();
+  if (event.key !== "Tab") return;
+  const controls = [...modal.querySelectorAll("button:not(:disabled), input, select")];
+  const first = controls[0];
+  const last = controls[controls.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+});
+async function start() {
+  try {
+    state = await loadBudget();
+    render();
+  } catch {
+    main.innerHTML = '<p class="empty">Cihazdaki bütçe deposu açılamadı. Tarayıcı depolama izinlerini kontrol edin.</p>';
+  }
+}
+start();
+window.addEventListener("pageshow", event => { if (event.persisted) start(); });
+for (const type of ["gesturestart", "gesturechange"]) {
+  document.addEventListener(type, event => event.preventDefault(), { passive: false });
+}
+document.addEventListener("wheel", event => {
+  if (event.ctrlKey) event.preventDefault();
+}, { passive: false });
+if (window.isSecureContext && "serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(console.warn);
+}

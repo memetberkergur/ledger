@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f5ef">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="manifest" href="/ledger.webmanifest">
+  <link rel="stylesheet" href="/style.css?v=1.0.0">
+  <title>Ledger</title>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/" aria-label="Ledger ana ekranı"><b>∥</b> Ledger<span>.</span></a>
+    <button id="profile" class="profile" aria-label="Profil ve birikim hedefi" hidden>◎</button>
+  </header>
+  <main id="main" aria-live="polite"><p>Ledger açılıyor…</p></main>
+  <footer class="app-footer">
+    <span>Berker GÜR</span><span id="app-version">v1.0.0</span>
+  </footer>
+  <nav aria-label="Ana menü" hidden>
+    <button data-tab="home"><i>◫</i>Özet</button>
+    <button data-tab="records"><i>☷</i>Kayıtlar</button>
+    <button data-tab="banks"><i>▤</i>Bankalar</button>
+    <button data-tab="savings"><i>◉</i>Birikim</button>
+  </nav>
+  <div id="modal" hidden></div>
+  <div id="toast" role="status"></div>
+  <script type="module">
+    import("/app.js?v=1.0.0").catch(error => {
+      document.querySelector("#main").textContent =
+        "Ledger dosyaları yüklenemedi. Sunucu çalışıyorsa sayfayı yeniden yükleyin.";
+      console.error(error);
+    });
+  </script>
+</body>
+</html>

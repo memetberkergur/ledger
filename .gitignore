@@ -1,0 +1,12 @@
+.venv/
+.deps/
+__pycache__/
+data/
+sample_pdf/
+dist/
+.wrangler/
+node_modules/
+.env*
+.dev.vars*
+*.pdf
+*.sqlite*

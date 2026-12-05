@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 368 642" role="img" aria-labelledby="title desc">
+  <title id="title">Ledger mobile preview</title>
+  <desc id="desc">Illustration of the Ledger budget on a phone, showing the monthly balance, card statements, expenses and bottom navigation.</desc>
+  <rect width="368" height="642" rx="30" fill="#143e30"/>
+  <rect x="8" y="8" width="352" height="626" rx="24" fill="#f5f5ef"/>
+  <g font-family="system-ui, sans-serif" fill="#182620">
+    <rect x="26" y="26" width="32" height="32" rx="10" fill="#143e30"/>
+    <path d="M38 35v14m7-14v14" stroke="#dcf38a" stroke-width="3" stroke-linecap="round"/>
+    <text x="67" y="49" font-size="20" font-weight="750">Ledger.</text>
+    <rect x="312" y="26" width="30" height="32" rx="10" fill="#e5ecdb"/>
+    <text x="327" y="48" text-anchor="middle" font-size="14" font-weight="700">B</text>
+    <text x="26" y="87" font-size="24" font-weight="750">Bütçe özeti</text>
+    <rect x="278" y="65" width="64" height="28" rx="9" fill="#dcf38a"/>
+    <text x="310" y="84" text-anchor="middle" font-size="11" font-weight="700">+ Ekle</text>
+    <rect x="26" y="108" width="316" height="36" rx="10" fill="none" stroke="#dce4d8"/>
+    <text x="41" y="131" font-size="18">‹</text>
+    <text x="184" y="131" text-anchor="middle" font-size="13" font-weight="650">Ocak 2027</text>
+    <text x="327" y="131" text-anchor="end" font-size="18">›</text>
+    <rect x="26" y="156" width="316" height="136" rx="19" fill="#143e30"/>
+    <text x="44" y="181" fill="#d1e1d8" font-size="12">Ay sonu tahmini</text>
+    <text x="44" y="216" fill="white" font-size="31" font-weight="750">₺12.450,00</text>
+    <path d="M44 231h280" stroke="#527262"/>
+    <text x="44" y="253" fill="#d1e1d8" font-size="11">Gelir</text>
+    <text x="188" y="253" fill="#d1e1d8" font-size="11">Gider</text>
+    <text x="44" y="274" fill="white" font-size="15" font-weight="700">₺42.000,00</text>
+    <text x="188" y="274" fill="white" font-size="15" font-weight="700">₺29.550,00</text>
+    <g fill="white" stroke="#dce4d8">
+      <rect x="26" y="302" width="153" height="57" rx="11"/>
+      <rect x="189" y="302" width="153" height="57" rx="11"/>
+      <rect x="26" y="395" width="316" height="46" rx="11"/>
+      <rect x="26" y="477" width="316" height="46" rx="11"/>
+      <rect x="26" y="530" width="316" height="46" rx="11"/>
+    </g>
+    <g font-size="11" fill="#58685e">
+      <text x="37" y="322">Bekleyen ödemeler</text><text x="200" y="322">Birikim hedefine fark</text>
+      <text x="38" y="512">Bu ay toplamı · ₺14.000,00</text>
+      <text x="38" y="565">Bu ay toplamı · ₺3.200,00</text>
+    </g>
+    <g font-size="14" font-weight="700">
+      <text x="37" y="343">₺8.600,00</text><text x="200" y="343">₺2.450,00</text>
+      <text x="38" y="423">Kart ekstresi</text><text x="322" y="423" text-anchor="end">₺8.600,00</text>
+      <text x="38" y="496">Kira</text><text x="327" y="505" text-anchor="end">+</text>
+      <text x="38" y="549">Kredi kartı taksitleri</text><text x="327" y="558" text-anchor="end">+</text>
+    </g>
+    <text x="26" y="384" font-size="16" font-weight="750">Kart ekstreleri</text>
+    <text x="26" y="466" font-size="16" font-weight="750">Giderler</text>
+    <path d="M9 588h350" stroke="#dce4d8"/>
+    <rect x="25" y="596" width="66" height="27" rx="8" fill="#e9f2d1"/>
+    <g font-size="11" text-anchor="middle" font-weight="650">
+      <text x="58" y="614">Özet</text><text x="140" y="614">Kayıtlar</text>
+      <text x="226" y="614">Bankalar</text><text x="311" y="614">Birikim</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,151 @@
+export const kinds = {
+  salary: "Maaş", income: "Ek gelir", fixed: "Sabit gider", expense: "Tek seferlik gider",
+  card: "Kredi kartı", installment: "Taksitli harcama", loan: "Banka kredisi",
+  owed: "Alınan şahsi borç", lent: "Verilen şahsi borç",
+};
+export const banks = ["QNB", "Garanti BBVA", "Ziraat Bankası", "Enpara", "İş Bankası",
+  "Akbank", "Yapı Kredi", "VakıfBank", "Halkbank", "Diğer"];
+export const categories = ["Kira", "Fatura", "Market", "Ulaşım", "Yeme içme",
+  "Sağlık", "Eğitim", "Alışveriş", "Diğer giderler"];
+
+const tl = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY" });
+const months = new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric" });
+export const money = cents => tl.format(cents / 100);
+export const monthLabel = month => months.format(new Date(month + "-01T12:00:00"));
+export function closingDateLabel(month, day) {
+  const [year, number] = month.split("-").map(Number);
+  const end = new Date(year, number, 0).getDate();
+  return Math.min(day, end) + " " + monthLabel(month);
+}
+export const currentMonth = () => new Date().toLocaleDateString("sv-SE").slice(0, 7);
+const serial = month => Number(month.slice(0, 4)) * 12 + Number(month.slice(5)) - 1;
+export function shift(month, offset) {
+  const value = serial(month) + offset;
+  return String(Math.floor(value / 12)) + "-" + String(value % 12 + 1).padStart(2, "0");
+}
+export const isDebt = kind => ["loan", "owed", "lent"].includes(kind);
+export const toCents = value => Math.round(Number(String(value).replace(",", ".")) * 100);
+export const id = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
+  byte => byte.toString(16).padStart(2, "0")).join("");
+
+function amountFor(entry, elapsed) {
+  if (elapsed < 0 || entry.kind === "card") return 0;
+  if (isDebt(entry.kind)) {
+    return Math.max(0, Math.min(entry.monthly, entry.amount - elapsed * entry.monthly));
+  }
+  if (entry.kind === "installment") {
+    return entry.index + elapsed <= entry.months ? entry.amount : 0;
+  }
+  if (entry.kind === "expense") return elapsed === 0 ? entry.amount : 0;
+  return !entry.months || elapsed < entry.months ? entry.amount : 0;
+}
+
+export function period(state, month) {
+  const ticks = new Set(state.payments);
+  const cards = new Set(state.entries.filter(entry => entry.kind === "card").map(entry => entry.id));
+  const rows = state.entries.filter(entry => !entry.card || cards.has(entry.card)).map(entry => {
+    const elapsed = serial(month) - serial(entry.month);
+    const key = entry.id + ":" + month;
+    return {
+      ...entry, key, paid: ticks.has(key), amount: amountFor(entry, elapsed), originalAmount: entry.amount,
+      step: entry.index + elapsed, elapsed,
+    };
+  }).filter(row => row.amount);
+  const income = rows.filter(row => ["salary", "income"].includes(row.kind));
+  const incoming = rows.filter(row => row.kind === "lent");
+  const outgoing = rows.filter(row => !["salary", "income", "lent"].includes(row.kind));
+  const sum = items => items.reduce((total, item) => total + item.amount, 0);
+  const plannedIn = sum(income) + sum(incoming);
+  const received = sum(income.filter(row => row.paid)) + sum(incoming.filter(row => row.paid));
+  const salaries = income.filter(row => row.kind === "salary");
+  const incomeRecorded = (salaries.length ? salaries : income).some(row => row.paid);
+  const balances = [...cards].map(card => cardBalance(state, card, month));
+  const closedStatements = new Set(balances.filter(item => item.official).map(item => item.card));
+  const outsideCards = outgoing.filter(row => !row.card);
+  const projected = outgoing.filter(row => row.card && !closedStatements.has(row.card) && row.kind === "installment" &&
+    !(row.statementMonths || [row.month]).includes(month));
+  const plannedOut = sum(outsideCards) + sum(projected) + balances.reduce((sum, item) => sum + item.newDue, 0);
+  return { outgoing, incoming, income, balances, plannedIn, plannedOut, incomeRecorded,
+    pending: sum(outsideCards.filter(row => !row.paid)) + balances.reduce((sum, item) => sum + item.closing, 0),
+    actual: received -
+      sum(outsideCards.filter(row => row.paid)) - balances.reduce((sum, item) => sum + item.paid, 0),
+    net: plannedIn - plannedOut,
+    savingsNet: incomeRecorded ? received - plannedOut : 0 };
+}
+
+export function statementRows(outgoing, cardId, month) {
+  return outgoing.filter(row => row.card === cardId &&
+    (row.kind !== "installment" || (row.statementMonths || [row.month]).includes(month)));
+}
+
+export function cardBalance(state, card, until, from = until) {
+  const linked = state.entries.filter(row => row.card === card);
+  const metadata = new Map((state.cardMonths || []).filter(row => row.card === card)
+    .map(row => [row.month, row]));
+  const ticks = new Set(state.payments);
+  const first = [until, ...metadata.keys(), ...linked.map(row => row.month)].sort()[0];
+  let paidSince = 0;
+  let current = { card, opening: 0, newDue: 0, due: 0, paid: 0, closing: 0, pastDue: 0,
+    hasStatement: false, paidSince: 0 };
+  for (let month = first; month <= until; month = shift(month, 1)) {
+    const rows = statementRows(linked, card, month).map(row => ({
+      amount: amountFor(row, serial(month) - serial(row.month)),
+      paid: ticks.has(row.id + ":" + month),
+    })).filter(row => row.amount);
+    const detail = metadata.get(month);
+    const charges = rows.reduce((sum, row) => sum + row.amount, 0);
+    const opening = current.closing;
+    const due = detail?.total == null ? opening + charges : detail.total;
+    const newDue = Math.max(0, due - opening);
+    const marked = rows.reduce((sum, row) => sum + (row.paid ? row.amount : 0), 0);
+    const paid = detail?.paid ?? marked;
+    if (month >= from) paidSince += paid;
+    current = { card, opening, newDue, due, paid, closing: Math.max(0, due - paid),
+      pastDue: Math.max(0, Math.min(opening, due) - paid),
+      hasStatement: rows.length > 0 || detail?.total != null || Boolean(detail?.sourceDigest),
+      official: detail?.total != null, paidSince };
+  }
+  return current;
+}
+
+export function remaining(state, entry, until = currentMonth()) {
+  if (entry.kind === "card") {
+    return Math.max(0, entry.amount - cardBalance(state, entry.id, until, entry.month).paidSince);
+  }
+  const paid = state.payments.reduce((total, key) => {
+    const [record, month] = key.split(":");
+    return record === entry.id && month <= until
+      ? total + amountFor(entry, serial(month) - serial(entry.month)) : total;
+  }, 0);
+  return Math.max(0, entry.amount - paid);
+}
+
+export function duration(row) {
+  if (row.kind === "expense") return "";
+  if (row.kind === "installment") {
+    const left = row.months - row.step;
+    return row.step + "/" + row.months + " taksit · " + (left ? left + " ay daha" : "Son taksit");
+  }
+  const total = isDebt(row.kind) ? Math.ceil(row.originalAmount / row.monthly) : row.months;
+  if (!total) return "Her ay · Süresiz";
+  const left = total - row.elapsed - 1;
+  return left ? "Bu aydan sonra " + left + " ay · Son ay " + monthLabel(shift(row.month, total - 1))
+    : "Son ay · " + monthLabel(shift(row.month, total - 1));
+}
+
+export function savings(state, until) {
+  const first = state.entries.map(entry => entry.month).sort()[0] || until;
+  let total = 0;
+  let actual = 0;
+  let targetGap = 0;
+  let monthNet = 0;
+  for (let month = first; month <= until; month = shift(month, 1)) {
+    const plan = period(state, month);
+    if (!plan.incomeRecorded || month > currentMonth()) continue;
+    total += Math.max(0, plan.savingsNet);
+    actual += plan.actual;
+    targetGap += plan.savingsNet - (state.profile.target || 0);
+    if (month === until) monthNet = plan.savingsNet;
+  }
+  return { total, actual, targetGap, monthNet };
+}
