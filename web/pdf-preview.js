@@ -1,4 +1,4 @@
-import { parseStatement } from "./statement-parser.js?v=1.0.0";
+import { parseStatement } from "./statement-parser.js?v=1.0.2";
 
 const MAX_BYTES = 12 * 1024 * 1024;
 const STATEMENT_GLYPHS = {

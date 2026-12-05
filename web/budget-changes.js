@@ -1,4 +1,4 @@
-import { isDebt, shift } from "./model.js?v=1.0.0";
+import { isDebt, shift } from "./model.js?v=1.0.2";
 
 const validMonth = month => /^20\d{2}-(0[1-9]|1[0-2])$/.test(month);
 const validCents = amount => Number.isSafeInteger(amount) && amount >= 0 && amount <= 10 ** 12;

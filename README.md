@@ -21,6 +21,7 @@ A budgeting PWA for tracking income, expenses, credit card statements, and savin
 - Track monthly income, one-time and recurring expenses, bank loans, and personal debts.
 - Import text-based credit card PDFs on your device. Ledger uses the statement closing date to select the month when it can read the date.
 - Track installments and partial card payments. Unpaid amounts carry forward to the next month.
+- Opt in to card statement closing reminders at 09:00 local time. The notification settings also provide an immediate test.
 - Expand expense and income groups to compare monthly totals and see the individual entries.
 - Mark salary as received to calculate the month's result. A surplus increases savings, and a deficit contributes zero to the savings balance.
 
@@ -45,9 +46,29 @@ Open [http://127.0.0.1:8765](http://127.0.0.1:8765) on your computer. To use you
 
 For offline launch after the app has cached its files, open Ledger at an HTTPS address trusted by your iPhone. The Cloudflare deployment provides an HTTPS address.
 
+## Test notifications locally
+
+The Python file server can show the budgeting screens. For notification tests, use Node.js 22 or later and the local Cloudflare runtime:
+
+```bash
+npm ci
+npm test
+npm run dev
+```
+
+On the computer, open `http://127.0.0.1:8787` in a browser with Web Push support. For a phone on the same network, bind Wrangler to the LAN and supply an HTTPS certificate trusted by the phone and valid for the LAN IP:
+
+```bash
+npm run dev -- --ip 0.0.0.0 --local-protocol https --https-cert-path path/to/server.pem --https-key-path path/to/server-key.pem
+```
+
+On iOS 16.4 or later, launch Ledger from its Home Screen icon. Open **Profil → Hesap kesim bildirimleri → Bildirimleri aç → Test bildirimi gönder**. A test notification can be sent before adding a card. To schedule a monthly reminder, set a card's **Hesap kesim günü**. Dates beyond the end of a month use that month's last day. [Web Push on iOS](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+
 ## Privacy and storage
 
 Budget records live in the browser's **IndexedDB**. PDF.js reads statements on the device. Each browser and site address has its own budget, so switching from your local address to the Cloudflare address opens a separate budget. Clearing Ledger's site data also clears the budget stored there.
+
+Optional closing reminders share the Web Push subscription, configured days of the month, and time zone with the Worker. Notification text is generic. You can remove your subscription from the Worker by turning reminders off in Ledger.
 
 ## Publish to Cloudflare
 

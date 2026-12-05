@@ -1,7 +1,9 @@
-import { changeBudget, loadBudget } from "./budget-store.js?v=1.0.0";
-import { kinds, currentMonth, monthLabel, shift, toCents, money, cardBalance } from "./model.js?v=1.0.0";
-import { home, records, banking, bankStatement, savingView, esc } from "./views.js?v=1.0.0";
-import { entryForm, readEntry, profileForm, pdfForm, importForm, cardPaymentForm } from "./forms.js?v=1.0.0";
+import { changeBudget, loadBudget } from "./budget-store.js?v=1.0.2";
+import { kinds, currentMonth, monthLabel, shift, toCents, money, cardBalance } from "./model.js?v=1.0.2";
+import { home, records, banking, bankStatement, savingView, esc } from "./views.js?v=1.0.2";
+import { entryForm, readEntry, profileForm, pdfForm, importForm, cardPaymentForm } from "./forms.js?v=1.0.2";
+import { alertDays, alertContext, alertsEnabled, enableAlerts, syncAlerts, disableAlerts,
+  sendTestAlert } from "./closing-alerts.js?v=1.0.2";
 
 const main = document.querySelector("#main");
 const modal = document.querySelector("#modal");
@@ -67,14 +69,62 @@ function sheet(title, html, submit) {
   });
 }
 async function change(path, body, message) {
+  const previous = alertDays(state.entries).join(",");
   state = await changeBudget(path, body);
   render();
   if (message) toast(message);
+  if (previous !== alertDays(state.entries).join(",")) {
+    syncAlerts(state.entries).catch(() => toast("Bildirim takvimi güncellenemedi. Ledger’ı yeniden açın."));
+  }
 }
 function profile() {
   sheet("Profil ve hedef", profileForm(state.profile), async data => {
     await change("profile", { name: data.get("name"), target: toCents(data.get("target")) }, "Profil kaydedildi.");
     close();
+  });
+}
+
+async function notificationSettings() {
+  sheet("Hesap kesim bildirimleri", '<div class="alert-settings" data-alert-settings>' +
+    '<p>Hazırlanıyor…</p></div>');
+  const settings = modal.querySelector("[data-alert-settings]");
+  try {
+    const context = await alertContext();
+    if (settings.isConnected) renderAlertSettings(settings, context);
+  } catch (error) {
+    if (settings.isConnected) settings.textContent = error.message;
+  }
+}
+
+function renderAlertSettings(settings, context) {
+  const enabled = alertsEnabled() && context.subscription;
+  const days = alertDays(state.entries);
+  settings.innerHTML = '<p>Kesim günlerinde saat 09.00’da hatırlatır.</p>' +
+    '<p class="muted">' + (days.length ? "Hatırlatma günleri " + days.join(", ") :
+      "Takvim için kartına hesap kesim günü ekle. Test bildirimini hemen deneyebilirsin.") + '</p>' +
+    (enabled ? '<button type="button" class="primary full" data-alert="test">Test bildirimi gönder</button>' +
+      '<button type="button" class="soft full" data-alert="off">Bildirimleri kapat</button>' :
+      '<button type="button" class="primary full" data-alert="on">Bildirimleri aç</button>') +
+    '<p class="muted" role="status"></p>';
+  const controls = [...settings.querySelectorAll("[data-alert]")];
+  for (const button of controls) button.addEventListener("click", async () => {
+    const status = settings.querySelector('[role="status"]');
+    controls.forEach(control => { control.disabled = true; });
+    status.textContent = "İşleniyor…";
+    try {
+      if (button.dataset.alert === "test") {
+        await sendTestAlert();
+        status.textContent = "Test bildirimi gönderildi.";
+        return;
+      }
+      if (button.dataset.alert === "on") await enableAlerts(context, state.entries);
+      else await disableAlerts(context);
+      if (settings.isConnected) renderAlertSettings(settings, context);
+    } catch (error) {
+      status.textContent = error.name === "NotAllowedError" ? "Bildirim izni verilmedi." : error.message;
+    } finally {
+      controls.forEach(control => { control.disabled = false; });
+    }
   });
 }
 function editor(entry) {
@@ -93,7 +143,7 @@ function editor(entry) {
 }
 function pdf(card) {
   sheet(card.title + " · PDF ekstre", pdfForm(), async data => {
-    const { previewPdf } = await import("./pdf-preview.js?v=1.0.0");
+    const { previewPdf } = await import("./pdf-preview.js?v=1.0.2");
     const { rows, digest, month: detected, total, bank } = await previewPdf(data.get("pdf"));
     const cards = state.entries.filter(row => row.kind === "card");
     const matching = cards.filter(row => row.bank === bank);
@@ -140,6 +190,7 @@ function pdf(card) {
 }
 const actions = {
   profile, close,
+  alerts: notificationSettings,
   prev: () => { month = shift(month, -1); render(); },
   next: () => { month = shift(month, 1); render(); },
   add: kind => editor({ kind: kind || "salary", month }),
@@ -216,6 +267,7 @@ async function start() {
   try {
     state = await loadBudget();
     render();
+    syncAlerts(state.entries).catch(console.warn);
   } catch {
     main.innerHTML = '<p class="empty">Cihazdaki bütçe deposu açılamadı. Tarayıcı depolama izinlerini kontrol edin.</p>';
   }

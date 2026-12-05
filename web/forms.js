@@ -1,5 +1,5 @@
-import { banks, categories, kinds, isDebt, toCents, id } from "./model.js?v=1.0.0";
-import { esc } from "./views.js?v=1.0.0";
+import { banks, categories, kinds, isDebt, toCents, id } from "./model.js?v=1.0.2";
+import { esc } from "./views.js?v=1.0.2";
 
 const options = (values, selected) => Object.entries(values).map(([value, label]) =>
   '<option value="' + esc(value) + '"' + (value === selected ? " selected" : "") + '>' +
@@ -16,7 +16,8 @@ const end = '<button class="primary full" type="submit">Kaydet</button>';
 
 export function profileForm(profile) {
   return '<form>' + field("Görünen ad (isteğe bağlı)", input("name", profile.name, 'maxlength="100" autocomplete="given-name"')) +
-    field("Aylık birikim hedefi (₺)", input("target", (profile.target || 0) / 100, decimal)) + end + '</form>';
+    field("Aylık birikim hedefi (₺)", input("target", (profile.target || 0) / 100, decimal)) + end +
+    '<button class="soft full" type="button" data-action="alerts">Hesap kesim bildirimleri</button></form>';
 }
 
 export function entryForm(entry, cards, creating) {

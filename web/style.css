@@ -42,7 +42,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .profile { min-width: 44px; background: #e5ecdb; color: var(--green); font-weight: 800; }
 main { max-width: 760px; margin: auto; padding: 12px 20px; }
 .app-footer {
-  display: flex; justify-content: center; align-items: center; gap: 10px;
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px;
   max-width: 760px; margin: auto; padding: 12px 20px calc(86px + env(safe-area-inset-bottom));
   font-size: 12px; color: var(--muted);
 }
@@ -121,6 +121,7 @@ nav i { display: block; font-size: 20px; font-style: normal; }
 .text-button { padding: 0; background: transparent; color: var(--green); font-weight: 750; text-align: left; }
 .statement-total { font-size: 24px; font-weight: 750; margin-bottom: 10px; }
 .statement-payment { margin: 10px 0; }
+.alert-settings { display: grid; gap: 10px; }
 .payment-groups { display: grid; gap: 8px; }
 .payment-group { border: 1px solid var(--line); border-radius: 16px; background: var(--paper); overflow: hidden; }
 .payment-group summary {

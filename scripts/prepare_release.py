@@ -48,7 +48,7 @@ def main():
         prepare(args.tag, args.output)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
-    print(f"Ledger {args.tag} → {args.output}")
+    print(f"Ledger {args.tag} -> {args.output}")
 
 
 if __name__ == "__main__":

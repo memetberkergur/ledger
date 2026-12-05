@@ -1,5 +1,5 @@
 import { kinds, money, monthLabel, period, remaining, savings, isDebt, duration, statementRows,
-  cardBalance, closingDateLabel, currentMonth } from "./model.js?v=1.0.0";
+  cardBalance, closingDateLabel, currentMonth } from "./model.js?v=1.0.2";
 
 export const esc = value => String(value ?? "").replace(/[&<>"']/g, char =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);

@@ -1,4 +1,4 @@
-import { applyChange } from "./budget-changes.js?v=1.0.0";
+import { applyChange } from "./budget-changes.js?v=1.0.2";
 
 const emptyBudget = () => ({ profile: {}, entries: [], payments: [], cardMonths: [] });
 const KEY = "current";

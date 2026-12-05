@@ -1,6 +1,7 @@
-const CACHE = "ledger-shell-v1.0.0";
-const SHELL = ["/", "/style.css?v=1.0.0", "/app.js?v=1.0.0", "/model.js?v=1.0.0", "/views.js?v=1.0.0", "/forms.js?v=1.0.0",
-  "/budget-store.js?v=1.0.0", "/budget-changes.js?v=1.0.0", "/pdf-preview.js?v=1.0.0", "/statement-parser.js?v=1.0.0",
+const CACHE = "ledger-shell-v1.0.2";
+const SHELL = ["/", "/style.css?v=1.0.2", "/app.js?v=1.0.2", "/model.js?v=1.0.2", "/views.js?v=1.0.2", "/forms.js?v=1.0.2",
+  "/budget-store.js?v=1.0.2", "/budget-changes.js?v=1.0.2", "/pdf-preview.js?v=1.0.2", "/statement-parser.js?v=1.0.2",
+  "/closing-alerts.js?v=1.0.2",
   "/vendor/pdfjs/pdf.mjs", "/vendor/pdfjs/pdf.worker.mjs",
   "/ledger.webmanifest", "/icon-180.png", "/icon-192.png", "/icon-512.png"];
 
@@ -17,4 +18,25 @@ self.addEventListener("fetch", event => {
   const resource = event.request.mode === "navigate" ? "/" : url.pathname + url.search;
   if (event.request.method !== "GET" || url.origin !== location.origin || !SHELL.includes(resource)) return;
   event.respondWith(fetch(event.request).catch(() => caches.match(resource)));
+});
+
+self.addEventListener("push", event => {
+  let kind;
+  try { kind = event.data?.json()?.kind; }
+  catch { kind = "closing"; }
+  const isTest = kind === "test";
+  event.waitUntil(self.registration.showNotification("Ledger", {
+    body: isTest ? "Test bildirimi çalışıyor." : "Bugün kredi kartı hesap kesim günün.",
+    icon: "/icon-192.png", tag: isTest ? "ledger-test" : "ledger-closing",
+  }));
+});
+
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const existing = windows.find(client => new URL(client.url).origin === self.location.origin);
+    if (existing) return existing.focus();
+    return self.clients.openWindow("/");
+  })());
 });
