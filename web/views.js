@@ -1,3 +1,4 @@
+import { postedMonths } from "./installments.js?v=1.0.2";
 import { kinds, money, monthLabel, period, remaining, savings, isDebt, duration, statementRows,
   cardBalance, closingDateLabel, currentMonth } from "./model.js?v=1.0.2";
 
@@ -77,7 +78,7 @@ function expenseGroups(state, outgoing, month) {
   const once = outgoing.filter(row => row.kind === "expense" && !row.card);
   const fixedGroups = [...fixed].map(([tag, rows]) => paymentGroup(tag, rows, ticks(rows))).join("");
   return fixedGroups +
-    paymentGroup("Kredi kartı taksitleri", cardInstallments, installmentRows(state, cardInstallments, month)) +
+    paymentGroup("Kredi kartı taksitleri", cardInstallments, installmentBankGroups(state, cardInstallments, month)) +
     paymentGroup("Banka kredileri", loans, ticks(loans), "Seçili ayda planlanan banka kredisi ödemesi yok.") +
     (otherInstallments.length ? paymentGroup("Diğer taksitler", otherInstallments, ticks(otherInstallments, true)) : "") +
     (debts.length ? paymentGroup("Şahsi borçlar", debts, ticks(debts)) : "") +
@@ -153,16 +154,27 @@ export function bankStatement(state, card, month) {
       .join("") || empty("Bu ay için ekstre kaydı yok.")) + '</div>';
 }
 
-function installmentRows(state, outgoing, month) {
-  const rows = outgoing.filter(row => row.kind === "installment");
-  const cards = new Map(state.entries.filter(row => row.kind === "card").map(card => [card.id, card.title]));
-  const linked = rows.filter(row => row.card).map(row => {
-    const booked = (row.statementMonths || [row.month]).includes(month);
-    const info = booked ? "Ekstreye dahil" : "Planlanan";
-    return line(row.title, [cards.get(row.card), duration(row), info].join(" · "),
-      '<b>' + money(row.amount) + '</b>' + editButtons(row), "↗");
+function installmentRows(state, rows, month) {
+  const names = new Map(state.entries.filter(row => row.kind === "card").map(row => [row.id, row.title]));
+  return rows.map(row => {
+    const status = postedMonths(row).includes(month) ? "Ekstreye dahil" : "Beklenen";
+    const detail = [names.get(row.card), duration(row), status].join(" · ");
+    return line(row.title, detail, '<b>' + money(row.amount) + '</b>', "↗");
   }).join("");
-  return linked + ticks(rows.filter(row => !row.card), true) || empty("Bu ay taksit yok.");
+}
+
+function installmentBankGroups(state, rows, month) {
+  const banks = new Map(state.entries.filter(row => row.kind === "card")
+    .map(row => [row.id, row.bank || row.title]));
+  const groups = new Map();
+  for (const row of rows) {
+    const bank = banks.get(row.card);
+    if (!groups.has(bank)) groups.set(bank, []);
+    groups.get(bank).push(row);
+  }
+  return '<div class="payment-groups installment-banks">' +
+    [...groups].sort(([left], [right]) => left.localeCompare(right, "tr")).map(([bank, installments]) =>
+      paymentGroup(bank, installments, installmentRows(state, installments, month))).join("") + '</div>';
 }
 
 export function banking(state, month) {

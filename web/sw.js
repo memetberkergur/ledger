@@ -1,7 +1,7 @@
-const CACHE = "ledger-shell-v1.0.2" + "-reminders";
+const CACHE = "ledger-shell-v1.0.2" + "-installments";
 const SHELL = ["/", "/style.css?v=1.0.2", "/app.js?v=1.0.2", "/model.js?v=1.0.2", "/views.js?v=1.0.2", "/forms.js?v=1.0.2",
   "/budget-store.js?v=1.0.2", "/budget-changes.js?v=1.0.2", "/pdf-preview.js?v=1.0.2", "/statement-parser.js?v=1.0.2",
-  "/closing-alerts.js?v=1.0.2",
+  "/closing-alerts.js?v=1.0.2", "/installments.js?v=1.0.2",
   "/vendor/pdfjs/pdf.mjs", "/vendor/pdfjs/pdf.worker.mjs",
   "/ledger.webmanifest", "/icon-180.png", "/icon-192.png", "/icon-512.png"];
 

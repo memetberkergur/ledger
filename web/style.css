@@ -123,17 +123,18 @@ nav i { display: block; font-size: 20px; font-style: normal; }
 .statement-payment { margin: 10px 0; }
 .alert-settings { display: grid; gap: 10px; }
 .payment-groups { display: grid; gap: 8px; }
+.payment-group > .installment-banks { padding: 8px; }
 .payment-group { border: 1px solid var(--line); border-radius: 16px; background: var(--paper); overflow: hidden; }
-.payment-group summary {
+.payment-group > summary {
   cursor: pointer; display: flex; align-items: center; justify-content: space-between;
   padding: 12px 14px; list-style: none;
 }
-.payment-group summary::-webkit-details-marker { display: none; }
-.payment-group summary::after { content: "+"; color: var(--green); font-size: 22px; }
-.payment-group[open] summary::after { content: "−"; }
-.payment-group[open] summary { border-bottom: 1px solid var(--line); }
-.payment-group summary small { margin-top: 4px; color: var(--muted); }
-.payment-group summary:focus-visible { outline: 2px solid var(--green); outline-offset: -3px; }
+.payment-group > summary::-webkit-details-marker { display: none; }
+.payment-group > summary::after { content: "+"; color: var(--green); font-size: 22px; }
+.payment-group[open] > summary::after { content: "−"; }
+.payment-group[open] > summary { border-bottom: 1px solid var(--line); }
+.payment-group > summary small { margin-top: 4px; color: var(--muted); }
+.payment-group > summary:focus-visible { outline: 2px solid var(--green); outline-offset: -3px; }
 .error { margin-top: 9px; color: #a52f27; }
 #toast:not(:empty) {
   position: fixed; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 6;

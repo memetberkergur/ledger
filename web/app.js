@@ -180,7 +180,7 @@ function pdf(card) {
         throw new Error("Kısmi ödeme sıfırdan büyük, ekstre borcundan küçük olmalı.");
       }
       const statement = { card: destination.id, month: statementMonth, total, paid, sourceDigest: digest };
-      state = await changeBudget("entries", { entries, import: true, statement });
+      await change("entries", { entries, import: true, statement });
       month = statementMonth;
       tab = "home";
       render();

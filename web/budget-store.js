@@ -1,5 +1,7 @@
 import { applyChange } from "./budget-changes.js?v=1.0.2";
 
+import { reconcileInstallments } from "./installments.js?v=1.0.2";
+
 const emptyBudget = () => ({ profile: {}, entries: [], payments: [], cardMonths: [] });
 const KEY = "current";
 let connection;
@@ -31,7 +33,7 @@ export async function loadBudget() {
     const request = db.transaction("budget").objectStore("budget").get(KEY);
     request.onsuccess = () => resolve(request.result || emptyBudget());
     request.onerror = () => reject(request.error);
-  });
+  }).then(reconcileInstallments);
 }
 
 export async function changeBudget(action, data) {
@@ -43,8 +45,8 @@ export async function changeBudget(action, data) {
     let budget;
     let failure;
     request.onsuccess = () => {
-      budget = request.result || emptyBudget();
       try {
+        budget = reconcileInstallments(request.result || emptyBudget());
         applyChange(budget, action, data);
         store.put(budget, KEY);
       } catch (error) {

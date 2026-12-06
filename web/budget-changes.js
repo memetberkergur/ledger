@@ -1,5 +1,7 @@
 import { isDebt, shift } from "./model.js?v=1.0.2";
 
+import { installmentAmount, matchesDamagedMerchant, mergeInstallment, planAnchor, planKey, postedMonths, statementSource } from "./installments.js?v=1.0.2";
+
 const validMonth = month => /^20\d{2}-(0[1-9]|1[0-2])$/.test(month);
 const validCents = amount => Number.isSafeInteger(amount) && amount >= 0 && amount <= 10 ** 12;
 
@@ -42,55 +44,61 @@ function checkEntry(row) {
   row.title = row.title.trim();
 }
 
-function planKey(row) {
-  if (row.kind !== "installment" || !row.sourceDate || !row.sourceTitle) return "";
-  return JSON.stringify([row.card, row.sourceDate, row.sourceTitle, row.months, row.amount,
-    shift(row.month, 1 - row.index)]);
-}
-
 function importRows(budget, rows) {
   const existing = new Map(budget.entries.map(row => [row.id, row]));
   const plans = new Map();
   for (const row of budget.entries) {
-    const key = planKey(row);
+    const key = planAnchor(row);
     if (!key) continue;
     if (!plans.has(key)) plans.set(key, []);
     plans.get(key).push(row);
   }
   const matched = new Set(rows.filter(row => existing.has(row.id)).map(row => row.id));
+  const pairs = new Map();
+  for (const match of ["name-and-amount", "name", "damaged-name"]) {
+    for (const row of rows) {
+      if (existing.has(row.id) || pairs.has(row.id)) continue;
+      const candidates = (plans.get(planAnchor(row)) || []).filter(item => {
+        if (matched.has(item.id)) return false;
+        const sameAmount = installmentAmount(item, row.month) === row.amount;
+        if (match === "damaged-name") return sameAmount && matchesDamagedMerchant(item, row);
+        return planKey(item) === planKey(row) && (match === "name" || sameAmount);
+      });
+      const candidate = match === "damaged-name" && candidates.length !== 1 ? undefined : candidates[0];
+      if (!candidate) continue;
+      matched.add(candidate.id);
+      pairs.set(row.id, candidate);
+    }
+  }
+
   for (const row of rows) {
     const exact = existing.get(row.id);
     const samePlan = planKey(row) && exact && planKey(exact) === planKey(row);
-    if (exact && !(exact.statementMonths || [exact.month]).includes(row.month) && !samePlan) {
+    if (exact && !postedMonths(exact).includes(row.month) && !samePlan) {
       throw new Error("Bu PDF daha önce farklı bir ekstre ayına kaydedildi.");
     }
-    const prior = exact || plans.get(planKey(row))?.find(item => !matched.has(item.id));
-    if (!prior) {
-      budget.entries.push({ ...row, statementMonths: [row.month] });
-      continue;
-    }
-    matched.add(prior.id);
-    prior.statementMonths = [...new Set([...(prior.statementMonths || [prior.month]), row.month])].sort();
-    if (row.month < prior.month) {
-      prior.month = row.month;
-      prior.index = row.index;
-    }
+    const prior = exact || pairs.get(row.id);
+    if (!prior) budget.entries.push({ ...row, statementMonths: [row.month] });
+    else if (planKey(row)) mergeInstallment(prior, row);
   }
 }
 
 function reassignStatement(budget, statement) {
   if (!statement.sourceDigest) return;
-  const marker = "-" + statement.sourceDigest + "-";
   const from = new Set();
   budget.entries = budget.entries.filter(row => {
-    const recorded = row.statementMonths || [row.month];
-    if (!row.card || row.card === statement.card || !row.id.includes(marker) ||
+    const recorded = postedMonths(row);
+    if (!row.card || row.card === statement.card || statementSource(row, statement.month) !== statement.sourceDigest ||
         !recorded.includes(statement.month)) return true;
     from.add(row.card);
     setPayment(budget, row.id + ":" + statement.month, false);
     const kept = recorded.filter(month => month !== statement.month).sort();
     if (!kept.length) return false;
+    const amount = installmentAmount(row, kept[0]);
     row.statementMonths = kept;
+    delete row.installmentAmounts?.[statement.month];
+    delete row.statementSources?.[statement.month];
+    row.amount = amount;
     while (row.month < kept[0]) {
       row.month = shift(row.month, 1);
       row.index++;
