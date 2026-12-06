@@ -199,6 +199,12 @@ const actions = {
   alerts: notificationSettings,
   prev: () => { month = shift(month, -1); render(); },
   next: () => { month = shift(month, 1); render(); },
+  "close-month": async () => {
+    await change("close-month", { month }, "Ay kapatıldı.");
+  },
+  "reopen-month": async () => {
+    await change("reopen-month", { month }, "Ay yeniden açıldı.");
+  },
   add: kind => editor({ kind: kind || "salary", month }),
   edit: key => editor(state.entries.find(row => row.id === key)),
   pdf: key => pdf(state.entries.find(row => row.id === key)),

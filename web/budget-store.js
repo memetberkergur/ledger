@@ -2,7 +2,7 @@ import { applyChange } from "./budget-changes.js?v=1.0.2";
 
 import { reconcileInstallments } from "./installments.js?v=1.0.2";
 
-const emptyBudget = () => ({ profile: {}, entries: [], payments: [], cardMonths: [] });
+const emptyBudget = () => ({ profile: {}, entries: [], payments: [], cardMonths: [], closedMonths: {} });
 const KEY = "current";
 let connection;
 

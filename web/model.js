@@ -62,18 +62,13 @@ export function period(state, month) {
     !(importedStatements.has(row.card) && projectedInstallment(row)));
   const sum = items => items.reduce((total, item) => total + item.amount, 0);
   const plannedIn = sum(income) + sum(incoming);
-  const received = sum(income.filter(row => row.paid)) + sum(incoming.filter(row => row.paid));
-  const salaries = income.filter(row => row.kind === "salary");
-  const incomeRecorded = (salaries.length ? salaries : income).some(row => row.paid);
   const outsideCards = outgoing.filter(row => !row.card);
   const projected = outgoing.filter(projectedInstallment);
-  const plannedOut = sum(outsideCards) + sum(projected) + balances.reduce((sum, item) => sum + item.newDue, 0);
-  return { outgoing, incoming, income, balances, plannedIn, plannedOut, incomeRecorded,
+  const statementTotal = balances.reduce((sum, item) => sum + (item.hasStatement ? item.due : 0), 0);
+  const plannedOut = sum(outsideCards) + sum(projected) + statementTotal;
+  return { outgoing, incoming, income, balances, plannedIn, plannedOut, statementTotal,
     pending: sum(outsideCards.filter(row => !row.paid)) + balances.reduce((sum, item) => sum + item.closing, 0),
-    actual: received -
-      sum(outsideCards.filter(row => row.paid)) - balances.reduce((sum, item) => sum + item.paid, 0),
-    net: plannedIn - plannedOut,
-    savingsNet: incomeRecorded ? received - plannedOut : 0 };
+    net: plannedIn - plannedOut };
 }
 
 export function statementRows(outgoing, cardId, month) {
@@ -137,18 +132,8 @@ export function duration(row) {
 }
 
 export function savings(state, until) {
-  const first = state.entries.map(entry => entry.month).sort()[0] || until;
-  let total = 0;
-  let actual = 0;
-  let targetGap = 0;
-  let monthNet = 0;
-  for (let month = first; month <= until; month = shift(month, 1)) {
-    const plan = period(state, month);
-    if (!plan.incomeRecorded || month > currentMonth()) continue;
-    total += Math.max(0, plan.savingsNet);
-    actual += plan.actual;
-    targetGap += plan.savingsNet - (state.profile.target || 0);
-    if (month === until) monthNet = plan.savingsNet;
-  }
-  return { total, actual, targetGap, monthNet };
+  const closedMonths = state.closedMonths || {};
+  const total = Object.entries(closedMonths).reduce((sum, [month, closing]) =>
+    month <= until ? sum + closing.net : sum, 0);
+  return { total, closing: closedMonths[until] };
 }

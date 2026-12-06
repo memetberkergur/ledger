@@ -37,24 +37,22 @@ function ticks(rows, editable = false, incomeMonth = "") {
   }).join("");
 }
 
-function cardStatements(cards, balances) {
-  let grandTotal = 0;
+function cardStatements(cards, balances, statementTotal) {
   const content = cards.map(card => {
     const balance = balances.find(item => item.card === card.id);
     if (!balance.hasStatement) return line(card.title,
       [card.bank, "Bu ay ekstre kaydı yok"].filter(Boolean).join(" · "), "", "▤",
       statementButton(card.id, card.title));
-    grandTotal += balance.newDue;
     const title = card.title + " Ekstresi";
     const detail = [card.bank, balance.closing === 0 ? "Ödendi" : "Kalan " + money(balance.closing)]
       .filter(Boolean).join(" · ");
     const checkbox = '<input class="tick" type="checkbox" aria-label="' + esc(title + " · Ödendi") +
       '" data-card-payment="' + card.id + '" data-due="' + balance.due + '"' +
       (!balance.closing ? " checked" : balance.paid > 0 ? ' data-partial="true"' : "") + '>';
-    return line(title, detail, '<b>' + money(balance.newDue) + '</b>' + checkbox, "▤",
+    return line(title, detail, '<b>' + money(balance.due) + '</b>' + checkbox, "▤",
       statementButton(card.id, title));
   }).join("");
-  return content ? content + line("Ekstre toplamı", "", '<b>' + money(grandTotal) + '</b>', "∑") : "";
+  return content ? content + line("Ekstre toplamı", "", '<b>' + money(statementTotal) + '</b>', "∑") : "";
 }
 
 function paymentGroup(tag, rows, content, emptyText = "Bu ay bu grupta ödeme yok.") {
@@ -103,25 +101,20 @@ function dashboardLists(state, plan, month) {
     return line(card.title, "Devreden borç", '<b>' + money(balance.pastDue) + '</b>', "↪",
       statementButton(card.id, card.title));
   }).join("");
-  return list("Kart ekstreleri", cardStatements(cards, plan.balances)) +
+  return list("Kart ekstreleri", cardStatements(cards, plan.balances, plan.statementTotal)) +
     list("Geçmiş aydan kalan borç", carried) +
     section("Giderler", '<div class="payment-groups">' + expenseGroups(state, plan.outgoing, month) + '</div>') +
     section("Gelirler", '<div class="payment-groups">' + incomeGroups(plan, month) + '</div>');
 }
 export function home(state, month) {
   const plan = period(state, month);
-  const target = state.profile.target || 0;
-  const ready = plan.incomeRecorded && month <= currentMonth();
   const greeting = state.profile.name ? "Merhaba, " + state.profile.name : "Bütçe özeti";
   return '<div class="intro"><div><p class="eyebrow">AYLIK BÜTÇE</p><h1>' +
     esc(greeting) + '</h1></div>' + add("Ekle") + '</div>' +
     monthPicker(month) +
-    '<article class="hero"><small>Ay sonu tahmini</small><strong>' + amount(plan.net) +
+    '<article class="hero"><small>Bakiye</small><strong>' + amount(plan.net) +
     '</strong><div class="hero-grid"><div><small>↙ Gelir</small><b>' + money(plan.plannedIn) +
     '</b></div><div><small>↗ Gider</small><b>' + money(plan.plannedOut) + '</b></div></div></article>' +
-    '<div class="metrics"><article><small>Bekleyen ödemeler</small><b>' + money(plan.pending) +
-    '</b></article><article><small>' + (target ? "Birikim hedefine fark" : "Gerçekleşen nakit") +
-    '</small><b>' + amount(ready ? (target ? plan.savingsNet - target : plan.actual) : 0) + '</b></article></div>' +
     dashboardLists(state, plan, month);
 }
 function editButtons(row) {
@@ -198,21 +191,29 @@ export function banking(state, month) {
         " ödeme kaldı · Aylık " + money(loan.monthly), '<b>' + money(left) + '</b>' + editButtons(loan), "↗");
     }).join("") || empty("Henüz kredi yok.")) + '</div>', add("Kredi ekle", "loan"));
 }
+function monthClosingControl(month, closing) {
+  const name = esc(monthLabel(month).split(" ")[0]);
+  if (closing) {
+    return '<div class="month-closing"><span>Ay kapatıldı</span>' +
+      '<button class="soft" data-action="reopen-month">' + name + ' ayını yeniden aç</button></div>';
+  }
+  if (month > currentMonth()) return "";
+  return '<div class="month-closing"><button class="primary" data-action="close-month">' +
+    name + ' ayını kapat</button></div>';
+}
+
 export function savingView(state, month) {
-  const plan = period(state, month);
-  const balance = savings(state, month);
-  const target = state.profile.target || 0;
-  const ready = plan.incomeRecorded && month <= currentMonth();
-  return '<div class="intro"><h1>Birikim</h1><button class="soft" data-action="profile">Hedefi düzenle</button></div>' +
-    '<div class="month"><button data-action="prev" aria-label="Önceki ay">‹</button><b>' +
-    monthLabel(month) + '</b><button data-action="next" aria-label="Sonraki ay">›</button></div>' +
-    '<article class="hero"><small>Birikim hesabı</small><strong>' +
-    amount(balance.total) + '</strong><div class="hero-grid"><div><small>Bu ay ayrılan</small><b>' +
-    amount(Math.max(0, balance.monthNet)) + '</b></div><div><small>Aylık hedef</small><b>' + money(target) +
-    '</b></div></div></article><div class="metrics"><article><small>Bu ay hedefe fark</small><b>' +
-    (target ? amount(ready ? balance.monthNet - target : 0) : "—") + '</b></article><article><small>Birikimli hedef farkı</small><b>' +
-    (target ? amount(balance.targetGap) : "—") + '</b></article><article><small>Gerçekleşen net nakit</small><b>' +
-    amount(balance.actual) + '</b></article><article><small>Bu ayın sonucu</small><b>' +
-    amount(balance.monthNet) + '</b></article></div>' +
-    (ready ? "" : '<p class="empty">Bu ayın birikimi, geliri Alındı olarak işaretlediğinde hesaplanır.</p>');
+  const { total, closing } = savings(state, month);
+  const plan = closing?.income === undefined ? period(state, month) : null;
+  const income = closing?.income ?? plan.plannedIn;
+  const expenses = closing?.expenses ?? plan.plannedOut;
+  const net = closing?.net ?? plan.net;
+  return '<div class="intro"><h1>Birikim</h1></div>' +
+    '<article class="hero savings-total"><small>Toplam birikim</small><strong>' + amount(total) + '</strong></article>' +
+    monthPicker(month) +
+    '<article class="savings-month"><div class="savings-difference"><small>Ayın farkı</small><strong>' +
+    amount(net) + '</strong></div>' +
+    '<div class="savings-breakdown"><div><small>Gelir</small><b>' + money(income) +
+    '</b></div><div><small>Gider</small><b>' + money(expenses) + '</b></div></div></article>' +
+    monthClosingControl(month, closing);
 }

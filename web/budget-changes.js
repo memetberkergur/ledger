@@ -1,4 +1,4 @@
-import { isDebt, shift } from "./model.js?v=1.0.2";
+import { currentMonth, isDebt, period, shift } from "./model.js?v=1.0.2";
 
 import { installmentAmount, matchesDamagedMerchant, mergeInstallment, planAnchor, planKey, postedMonths, statementSource } from "./installments.js?v=1.0.2";
 
@@ -126,7 +126,20 @@ function saveEntries(budget, data) {
   }
 }
 
+function closeMonth(budget, { month }) {
+  if (!validMonth(month) || month > currentMonth()) throw new Error("Gelecek ay henüz kapatılamaz.");
+  const closedMonths = budget.closedMonths ??= {};
+  if (!Object.hasOwn(closedMonths, month)) {
+    const { plannedIn, plannedOut, net } = period(budget, month);
+    closedMonths[month] = { income: plannedIn, expenses: plannedOut, net };
+  }
+}
+
 const changes = {
+  "close-month": closeMonth,
+  "reopen-month"(budget, { month }) {
+    if (validMonth(month)) delete budget.closedMonths?.[month];
+  },
   profile(budget, data) {
     if (!validCents(data.target)) throw new Error("Birikim hedefi geçersiz.");
     budget.profile = { name: data.name.trim(), target: data.target };
