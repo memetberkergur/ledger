@@ -1,6 +1,7 @@
+import { savingsChart } from "./savings-charts.js?v=1.0.2";
 import { postedMonths } from "./installments.js?v=1.0.2";
-import { kinds, money, monthLabel, period, remaining, savings, isDebt, duration, statementRows,
-  cardBalance, closingDateLabel, currentMonth } from "./model.js?v=1.0.2";
+import { kinds, money, monthLabel, period, remaining, savingMonth, isDebt, duration, statementRows,
+  cardBalance, closingDateLabel, currentMonth, shift } from "./model.js?v=1.0.2";
 
 export const esc = value => String(value ?? "").replace(/[&<>"']/g, char =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
@@ -112,9 +113,10 @@ export function home(state, month) {
   return '<div class="intro"><div><p class="eyebrow">AYLIK BÜTÇE</p><h1>' +
     esc(greeting) + '</h1></div>' + add("Ekle") + '</div>' +
     monthPicker(month) +
-    '<article class="hero"><small>Bakiye</small><strong>' + amount(plan.net) +
-    '</strong><div class="hero-grid"><div><small>↙ Gelir</small><b>' + money(plan.plannedIn) +
-    '</b></div><div><small>↗ Gider</small><b>' + money(plan.plannedOut) + '</b></div></div></article>' +
+    '<article class="hero dashboard-hero"><div class="dashboard-balance"><div><small class="chart-key chart-key-net">Bakiye</small><strong>' + amount(plan.net) +
+    '</strong></div>' + savingsChart(state, month, true) + '</div>' +
+    '<div class="hero-grid"><div><small>Gelir</small><b>' + money(plan.plannedIn) +
+    '</b></div><div><small class="chart-key chart-key-expenses">Gider</small><b>' + money(plan.plannedOut) + '</b></div></div></article>' +
     dashboardLists(state, plan, month);
 }
 function editButtons(row) {
@@ -194,26 +196,21 @@ export function banking(state, month) {
 function monthClosingControl(month, closing) {
   const name = esc(monthLabel(month).split(" ")[0]);
   if (closing) {
-    return '<div class="month-closing"><span>Ay kapatıldı</span>' +
-      '<button class="soft" data-action="reopen-month">' + name + ' ayını yeniden aç</button></div>';
+    return '<button class="soft month-closing" data-action="reopen-month">' + name + ' ayını yeniden aç</button>';
   }
   if (month > currentMonth()) return "";
-  return '<div class="month-closing"><button class="primary" data-action="close-month">' +
-    name + ' ayını kapat</button></div>';
+  return '<button class="primary month-closing" data-action="close-month">' + name + ' ayını kapat</button>';
 }
 
-export function savingView(state, month) {
-  const { total, closing } = savings(state, month);
-  const plan = closing?.income === undefined ? period(state, month) : null;
-  const income = closing?.income ?? plan.plannedIn;
-  const expenses = closing?.expenses ?? plan.plannedOut;
-  const net = closing?.net ?? plan.net;
-  return '<div class="intro"><h1>Birikim</h1></div>' +
+export function savingView(state, month, chartOffset = 0) {
+  const { total, closing, income, expenses, net } = savingMonth(state, month);
+  return '<div class="savings-screen"><div class="intro"><h1>Birikim</h1>' +
+    monthClosingControl(month, closing) + '</div>' +
     '<article class="hero savings-total"><small>Toplam birikim</small><strong>' + amount(total) + '</strong></article>' +
     monthPicker(month) +
-    '<article class="savings-month"><div class="savings-difference"><small>Ayın farkı</small><strong>' +
+    '<article class="savings-month"><div class="savings-difference"><small class="chart-key chart-key-net">Ayın farkı</small><strong>' +
     amount(net) + '</strong></div>' +
     '<div class="savings-breakdown"><div><small>Gelir</small><b>' + money(income) +
-    '</b></div><div><small>Gider</small><b>' + money(expenses) + '</b></div></div></article>' +
-    monthClosingControl(month, closing);
+    '</b></div><div><small class="chart-key chart-key-expenses">Gider</small><b>' + money(expenses) + '</b></div></div></article>' +
+    savingsChart(state, shift(month, chartOffset)) + '</div>';
 }

@@ -1,3 +1,4 @@
+import { drawSavingsChart } from "./savings-charts.js?v=1.0.2";
 import { changeBudget, loadBudget } from "./budget-store.js?v=1.0.2";
 import { kinds, currentMonth, monthLabel, shift, toCents, money, cardBalance } from "./model.js?v=1.0.2";
 import { home, records, banking, bankStatement, savingView, esc } from "./views.js?v=1.0.2";
@@ -12,6 +13,7 @@ const views = { home, records, banks: banking, savings: savingView };
 let state;
 let tab = "home";
 let month = currentMonth();
+let chartOffset = 0;
 let timer;
 let returnFocus;
 
@@ -25,7 +27,8 @@ function render() {
     .map(group => group.dataset.group));
   const profileButton = document.querySelector("#profile");
   profileButton.hidden = false;
-  main.innerHTML = views[tab](state, month);
+  main.innerHTML = views[tab](state, month, chartOffset);
+  drawSavingsChart(main);
   document.querySelector("nav").hidden = false;
   profileButton.textContent = state.profile.name ?
     state.profile.name[0].toLocaleUpperCase("tr") : "◎";
@@ -77,6 +80,8 @@ async function change(path, body, message) {
     await syncAlerts(state).catch(() => toast("Kayıt kaydedildi. Bildirim takvimi eşitlenemedi. İnternet bağlantısını kontrol et."));
   }
 }
+window.addEventListener("resize", () => { drawSavingsChart(main); });
+
 window.addEventListener("online", () => {
   if (state) syncAlerts(state).catch(console.warn);
 });
@@ -182,6 +187,7 @@ function pdf(card) {
       const statement = { card: destination.id, month: statementMonth, total, paid, sourceDigest: digest };
       await change("entries", { entries, import: true, statement });
       month = statementMonth;
+      chartOffset = 0;
       tab = "home";
       render();
       toast(destination.title + " ekstresi · " + monthLabel(statementMonth));
@@ -194,11 +200,19 @@ function pdf(card) {
     });
   });
 }
+function changeChartMonth(offset, action) {
+  chartOffset += offset;
+  render();
+  main.querySelector('[data-action="' + action + '"]')?.focus({ preventScroll: true });
+}
+
 const actions = {
   profile, close,
   alerts: notificationSettings,
-  prev: () => { month = shift(month, -1); render(); },
-  next: () => { month = shift(month, 1); render(); },
+  prev: () => { month = shift(month, -1); chartOffset = 0; render(); },
+  next: () => { month = shift(month, 1); chartOffset = 0; render(); },
+  "chart-prev": () => changeChartMonth(-1, "chart-prev"),
+  "chart-next": () => changeChartMonth(1, "chart-next"),
   "close-month": async () => {
     await change("close-month", { month }, "Ay kapatıldı.");
   },

@@ -137,3 +137,13 @@ export function savings(state, until) {
     month <= until ? sum + closing.net : sum, 0);
   return { total, closing: closedMonths[until] };
 }
+export function savingMonth(state, month) {
+  const { total, closing } = savings(state, month);
+  const plan = closing?.income === undefined ? period(state, month) : null;
+  return {
+    total, closing,
+    income: closing?.income ?? plan.plannedIn,
+    expenses: closing?.expenses ?? plan.plannedOut,
+    net: closing?.net ?? plan.net,
+  };
+}

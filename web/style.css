@@ -147,10 +147,6 @@ nav i { display: block; font-size: 20px; font-style: normal; }
   padding-top: 12px;
 }
 .savings-breakdown b { display: block; margin-top: 4px; overflow-wrap: anywhere; }
-.month-closing {
-  display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px;
-  margin: 12px 0 0; color: var(--muted);
-}
 .payment-groups { display: grid; gap: 8px; }
 .payment-group > .installment-banks { padding: 8px; }
 .payment-group { border: 1px solid var(--line); border-radius: 16px; background: var(--paper); overflow: hidden; }
@@ -175,3 +171,44 @@ nav i { display: block; font-size: 20px; font-style: normal; }
   .line .glyph { display: none; }
 }
 html, body, .sheet { touch-action: pan-x pan-y; }
+
+.savings-chart {
+  border: 1px solid var(--line); border-radius: 20px; background: var(--paper);
+  margin-top: 20px; padding: 16px;
+}
+.savings-chart canvas { display: block; width: 100%; height: 168px; }
+.chart-navigation {
+  display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 6px;
+  align-items: center; margin-bottom: 6px; text-align: center; font-size: .8rem; color: var(--muted);
+}
+.chart-navigation button { padding: 0; font-size: 24px; }
+
+.savings-screen .intro { margin: 4px 0 8px; }
+.savings-screen .savings-total { margin-bottom: 8px; padding: 12px 16px; }
+.savings-screen .savings-total > strong { margin-top: 4px; }
+.savings-screen .month { margin-bottom: 8px; }
+.savings-screen .savings-month { padding: 10px 14px; }
+.savings-screen .savings-difference { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.savings-screen .savings-breakdown { margin-top: 7px; padding-top: 7px; }
+.savings-screen .month-closing { max-width: 62%; padding: 6px 10px; font-size: .8rem; line-height: 1.2; }
+.savings-screen .savings-chart { margin-top: 8px; padding: 6px 10px 8px; }
+.savings-screen .savings-chart canvas { height: clamp(94px, 16dvh, 140px); }
+.dashboard-balance {
+  display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  align-items: center; gap: 8px; margin-bottom: 12px;
+}
+.dashboard-balance strong {
+  display: block; margin-top: 5px; font-size: clamp(23px, 7vw, 48px);
+  line-height: 1.08; letter-spacing: -.05em; overflow-wrap: anywhere;
+}
+.dashboard-chart { margin: 0; padding: 0; border: 0; background: transparent; min-width: 0; }
+.dashboard-chart canvas { height: 70px; }
+
+.savings-screen { --chart-expenses: #ac533a; --chart-net: #287657; }
+.dashboard-hero { --chart-expenses: #ffb096; --chart-net: #dcf38a; }
+.chart-key::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  margin-right: 5px; vertical-align: .08em;
+}
+.chart-key-expenses::before { background: var(--chart-expenses); }
+.chart-key-net::before { background: var(--chart-net); }
