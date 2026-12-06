@@ -24,7 +24,7 @@ async function alertRequest(request, env, url) {
   let data;
   let settings;
   try {
-    data = await readAlertJson(request);
+    data = await readAlertJson(request, action === "subscribe" ? 96_000 : 4096);
     if (!validDevice(data?.device)) throw new TypeError("Bildirim kimliği geçersiz.");
     if (action === "subscribe") settings = reminderInput(data);
   } catch (error) {

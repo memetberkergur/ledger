@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
-import { nextReminder, normalizeDays, validTimeZone } from "../worker/alert-schedule.js";
+import { nextNotification, nextReminder, normalizeDays, validTimeZone } from "../worker/alert-schedule.js";
 import { readAlertJson, reminderInput, subscriptionDetails } from "../worker/alert-input.js";
+import { reminderSettings } from "../web/closing-alerts.js";
 import { createVapidKeys, sendPush } from "../worker/push-delivery.js";
 
 const iso = time => new Date(time).toISOString();
@@ -88,4 +89,61 @@ test("service worker displays the test notification", async () => {
   await pending;
   assert.equal(notification[0], "Ledger");
   assert.equal(notification[1].tag, "ledger-test");
+});
+
+test("card closing alerts span months and payment alert waits until one day before due date", () => {
+  const settings = {
+    zone: "Europe/Istanbul", recurring: [],
+    cards: [{ name: "QNB", day: 5, paymentDays: 10, unpaidMonths: ["2027-02"] }],
+  };
+  let after = Date.parse("2027-01-25T07:00:00Z");
+  for (const [date, lead] of [["2027-01-26", 10], ["2027-02-02", 3], ["2027-02-04", 1]]) {
+    const next = nextNotification(settings, after);
+    assert.equal(iso(next.at), date + "T06:00:00.000Z");
+    assert.match(next.body, new RegExp("QNB.*" + lead + " gün"));
+    after = next.at;
+  }
+  const payment = nextNotification(settings, after);
+  assert.equal(iso(payment.at), "2027-02-14T06:00:00.000Z");
+  assert.match(payment.body, /QNB.*yarın/);
+});
+
+test("the dashboard payment status removes only the corresponding statement reminder", () => {
+  const card = { kind: "card", id: "card", title: "QNB", cardAlerts: true, closingDay: 31, paymentDays: 10 };
+  const february = { card: "card", month: "2027-02", total: 1_000, paid: 500 };
+  const march = { card: "card", month: "2027-03", total: 2_000, paid: 0 };
+  const state = { entries: [card], payments: [], cardMonths: [february, march] };
+  const settings = () => ({ zone: "Europe/Istanbul", ...reminderSettings(state, "2027-03") });
+  const after = Date.parse("2027-03-01T00:00:00Z");
+  assert.deepEqual(settings().cards[0].unpaidMonths, ["2027-02", "2027-03"]);
+  assert.equal(iso(nextNotification(settings(), after).at), "2027-03-09T06:00:00.000Z");
+  february.paid = february.total;
+  assert.deepEqual(settings().cards[0].unpaidMonths, ["2027-03"]);
+  assert.equal(iso(nextNotification(settings(), after).at), "2027-03-21T06:00:00.000Z");
+  card.cardAlerts = false;
+  assert.equal(nextNotification(settings(), after), null);
+});
+
+test("recurring salary and rent respect lead times, start and end months", () => {
+  const state = { entries: [
+    { kind: "salary", title: "Maaş", month: "2027-03", months: 1,
+      regularAlert: true, reminderDay: 3, reminderLead: 7 },
+    { kind: "fixed", title: "Kira", month: "2027-03", months: 2,
+      regularAlert: true, reminderDay: 31, reminderLead: 0 },
+    { kind: "income", title: "Ek gelir", month: "2027-03",
+      regularAlert: true, reminderDay: 1, reminderLead: 3 },
+  ] };
+  const input = reminderInput({
+    subscription: push, zone: "Europe/Istanbul", ...reminderSettings(state, "2027-02"),
+  });
+  const first = nextNotification(input, Date.parse("2026-12-01T00:00:00Z"));
+  assert.equal(iso(first.at), "2027-02-24T06:00:00.000Z");
+  assert.match(first.body, /Maaş.*7 gün/);
+  const income = nextNotification(input, first.at);
+  assert.equal(iso(income.at), "2027-02-26T06:00:00.000Z");
+  assert.match(income.body, /Ek gelir.*3 gün/);
+  const rent = nextNotification(input, Date.parse("2027-04-29T00:00:00Z"));
+  assert.equal(iso(rent.at), "2027-04-30T06:00:00.000Z");
+  assert.match(rent.body, /Kira.*bugün/);
+  assert.equal(nextNotification({ ...input, recurring: input.recurring.slice(0, 2) }, rent.at), null);
 });

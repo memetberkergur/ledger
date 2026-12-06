@@ -62,13 +62,13 @@ On the computer, open `http://127.0.0.1:8787` in a browser with Web Push support
 npm run dev -- --ip 0.0.0.0 --local-protocol https --https-cert-path path/to/server.pem --https-key-path path/to/server-key.pem
 ```
 
-On iOS 16.4 or later, launch Ledger from its Home Screen icon. Open **Profil → Hesap kesim bildirimleri → Bildirimleri aç → Test bildirimi gönder**. A test notification can be sent before adding a card. To schedule a monthly reminder, set a card's **Hesap kesim günü**. Dates beyond the end of a month use that month's last day. [Web Push on iOS](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+On iOS 16.4 or later, launch Ledger from its Home Screen icon. Open **Profil → Bildirimler → Bildirimleri aç → Test bildirimi gönder**. Card reminders are opt-in and arrive 10, 3, and 1 days before statement closing. An unpaid statement triggers a reminder one day before its due date. Ledger syncs changes to the paid status when online. Salary, other income, and fixed expenses support a monthly day and a reminder lead time. Dates beyond the end of a month use that month's last day. [Web Push on iOS](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 
 ## Privacy and storage
 
 Budget records live in the browser's **IndexedDB**. PDF.js reads statements on the device. Each browser and site address has its own budget, so switching from your local address to the Cloudflare address opens a separate budget. Clearing Ledger's site data also clears the budget stored there.
 
-Optional closing reminders share the Web Push subscription, configured days of the month, and time zone with the Worker. Notification text is generic. You can remove your subscription from the Worker by turning reminders off in Ledger.
+Optional reminders share the Web Push subscription, time zone, selected record names, and scheduling information with the Worker. Card payment reminders share which statement months still have a balance. Amounts and statement details stay on the device. To remove the reminder schedule from the Worker, turn off notifications in Ledger.
 
 ## Publish to Cloudflare
 

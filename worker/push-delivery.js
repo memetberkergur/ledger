@@ -13,9 +13,9 @@ export async function createVapidKeys() {
   return { subject: SUBJECT, publicKey: base64url(new Uint8Array(publicKey)), privateKey: privateKey.d };
 }
 
-export async function sendPush(subscription, keys, kind) {
+export async function sendPush(subscription, keys, kind, body) {
   const isTest = kind === "test";
-  const data = JSON.stringify({ kind });
+  const data = JSON.stringify({ kind, body });
   const init = await buildPushPayload({
     data,
     options: { ttl: isTest ? 60 : 3600, urgency: isTest ? "high" : "normal" },

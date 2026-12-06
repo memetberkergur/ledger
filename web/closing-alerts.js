@@ -1,9 +1,30 @@
+import { cardBalance, currentMonth, shift } from "./model.js?v=1.0.2";
+
 const DEVICE = "ledger-alert-device";
 let pendingUpdate = Promise.resolve();
 
-export const alertDays = entries => [...new Set(entries.filter(row => row.kind === "card" &&
-  Number.isInteger(row.closingDay) && row.closingDay >= 1 && row.closingDay <= 31)
-  .map(row => row.closingDay))].sort((a, b) => a - b);
+function reminderCards(state, month = currentMonth()) {
+  const months = [-1, 0, 1].map(offset => shift(month, offset));
+  return state.entries.filter(row => row.kind === "card" && row.cardAlerts && row.closingDay)
+    .map(card => ({
+      name: card.title.trim(),
+      day: card.closingDay,
+      paymentDays: card.paymentDays ?? 10,
+      unpaidMonths: months.filter(period => {
+        const balance = cardBalance(state, card.id, period);
+        return balance.hasStatement && balance.closing > 0;
+      }),
+    }));
+}
+
+export function reminderSettings(state, month = currentMonth()) {
+  const recurring = state.entries.filter(row => ["salary", "income", "fixed"].includes(row.kind) &&
+    row.regularAlert && row.reminderDay).map(row => ({
+      name: row.title.trim(), kind: row.kind, day: row.reminderDay, lead: row.reminderLead,
+      start: row.month, end: row.months ? shift(row.month, row.months - 1) : null,
+    }));
+  return { cards: reminderCards(state, month), recurring };
+}
 
 export function alertsEnabled() {
   return Boolean(localStorage.getItem(DEVICE));
@@ -44,9 +65,9 @@ export async function alertContext() {
   return { registration, key: decodeKey(publicKey), subscription: await registration.pushManager.getSubscription() };
 }
 
-function schedule(device, subscription, entries) {
+function schedule(device, subscription, state) {
   return request("subscribe", { device, subscription: subscription.toJSON(),
-    days: alertDays(entries), zone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    ...reminderSettings(state), zone: Intl.DateTimeFormat().resolvedOptions().timeZone });
 }
 
 function updateInOrder(work) {
@@ -55,7 +76,7 @@ function updateInOrder(work) {
   return result;
 }
 
-export async function enableAlerts(context, entries) {
+export async function enableAlerts(context, state) {
   if (!context.subscription) {
     // Calling subscribe directly from the button click retains Safari's user gesture.
     context.subscription = await context.registration.pushManager.subscribe({
@@ -64,19 +85,19 @@ export async function enableAlerts(context, entries) {
   }
   return updateInOrder(async () => {
     const device = localStorage.getItem(DEVICE) || newDevice();
-    const result = await schedule(device, context.subscription, entries);
+    const result = await schedule(device, context.subscription, state);
     localStorage.setItem(DEVICE, device);
     return result;
   });
 }
 
-export function syncAlerts(entries) {
+export function syncAlerts(state) {
   return updateInOrder(async () => {
     const device = localStorage.getItem(DEVICE);
     if (!device || !("serviceWorker" in navigator)) return;
     const registration = await navigator.serviceWorker.getRegistration();
     const subscription = await registration?.pushManager.getSubscription();
-    if (subscription) await schedule(device, subscription, entries);
+    if (subscription) await schedule(device, subscription, state);
   });
 }
 

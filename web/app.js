@@ -2,7 +2,7 @@ import { changeBudget, loadBudget } from "./budget-store.js?v=1.0.2";
 import { kinds, currentMonth, monthLabel, shift, toCents, money, cardBalance } from "./model.js?v=1.0.2";
 import { home, records, banking, bankStatement, savingView, esc } from "./views.js?v=1.0.2";
 import { entryForm, readEntry, profileForm, pdfForm, importForm, cardPaymentForm } from "./forms.js?v=1.0.2";
-import { alertDays, alertContext, alertsEnabled, enableAlerts, syncAlerts, disableAlerts,
+import { reminderSettings, alertContext, alertsEnabled, enableAlerts, syncAlerts, disableAlerts,
   sendTestAlert } from "./closing-alerts.js?v=1.0.2";
 
 const main = document.querySelector("#main");
@@ -69,14 +69,18 @@ function sheet(title, html, submit) {
   });
 }
 async function change(path, body, message) {
-  const previous = alertDays(state.entries).join(",");
+  const previous = JSON.stringify(reminderSettings(state));
   state = await changeBudget(path, body);
   render();
   if (message) toast(message);
-  if (previous !== alertDays(state.entries).join(",")) {
-    syncAlerts(state.entries).catch(() => toast("Bildirim takvimi güncellenemedi. Ledger’ı yeniden açın."));
+  if (previous !== JSON.stringify(reminderSettings(state))) {
+    await syncAlerts(state).catch(() => toast("Kayıt kaydedildi. Bildirim takvimi eşitlenemedi. İnternet bağlantısını kontrol et."));
   }
 }
+window.addEventListener("online", () => {
+  if (state) syncAlerts(state).catch(console.warn);
+});
+
 function profile() {
   sheet("Profil ve hedef", profileForm(state.profile), async data => {
     await change("profile", { name: data.get("name"), target: toCents(data.get("target")) }, "Profil kaydedildi.");
@@ -85,7 +89,7 @@ function profile() {
 }
 
 async function notificationSettings() {
-  sheet("Hesap kesim bildirimleri", '<div class="alert-settings" data-alert-settings>' +
+  sheet("Bildirimler", '<div class="alert-settings" data-alert-settings>' +
     '<p>Hazırlanıyor…</p></div>');
   const settings = modal.querySelector("[data-alert-settings]");
   try {
@@ -98,10 +102,12 @@ async function notificationSettings() {
 
 function renderAlertSettings(settings, context) {
   const enabled = alertsEnabled() && context.subscription;
-  const days = alertDays(state.entries);
-  settings.innerHTML = '<p>Kesim günlerinde saat 09.00’da hatırlatır.</p>' +
-    '<p class="muted">' + (days.length ? "Hatırlatma günleri " + days.join(", ") :
-      "Takvim için kartına hesap kesim günü ekle. Test bildirimini hemen deneyebilirsin.") + '</p>' +
+  const { cards, recurring } = reminderSettings(state);
+  const count = cards.length + recurring.length;
+  settings.innerHTML = '<p>Hatırlatmalar saat 09.00’da gönderilir.</p>' +
+    '<p class="muted">' + (count ? count + " kayıtta hatırlatma açık." :
+      "Hatırlatmaları kayıt düzenleme ekranından açabilirsin.") + '</p>' +
+    '<p class="muted">Bildirim servisi kayıt adını ve hatırlatma takvimini kullanır. Tutarlar cihazda kalır.</p>' +
     (enabled ? '<button type="button" class="primary full" data-alert="test">Test bildirimi gönder</button>' +
       '<button type="button" class="soft full" data-alert="off">Bildirimleri kapat</button>' :
       '<button type="button" class="primary full" data-alert="on">Bildirimleri aç</button>') +
@@ -117,7 +123,7 @@ function renderAlertSettings(settings, context) {
         status.textContent = "Test bildirimi gönderildi.";
         return;
       }
-      if (button.dataset.alert === "on") await enableAlerts(context, state.entries);
+      if (button.dataset.alert === "on") await enableAlerts(context, state);
       else await disableAlerts(context);
       if (settings.isConnected) renderAlertSettings(settings, context);
     } catch (error) {
@@ -267,7 +273,7 @@ async function start() {
   try {
     state = await loadBudget();
     render();
-    syncAlerts(state.entries).catch(console.warn);
+    syncAlerts(state).catch(console.warn);
   } catch {
     main.innerHTML = '<p class="empty">Cihazdaki bütçe deposu açılamadı. Tarayıcı depolama izinlerini kontrol edin.</p>';
   }

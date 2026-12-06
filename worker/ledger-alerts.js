@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { nextReminder } from "./alert-schedule.js";
+import { nextNotification } from "./alert-schedule.js";
 import { createVapidKeys, sendPush } from "./push-delivery.js";
 
 const MINUTE = 60_000;
@@ -26,7 +26,7 @@ export class LedgerAlerts extends DurableObject {
     const current = await storage.get("reminder");
     const signature = JSON.stringify(data);
     if (current?.signature === signature) return { nextAt: current.nextAt };
-    const nextAt = nextReminder(data.days, data.zone, Date.now());
+    const nextAt = nextNotification(data, Date.now())?.at ?? null;
     await this.save({ ...data, signature, nextAt, attempts: 0, revision: crypto.randomUUID() });
     return { nextAt };
   }
@@ -49,9 +49,11 @@ export class LedgerAlerts extends DurableObject {
     return {};
   }
 
-  async deliver(reminder, kind) {
+  async deliver(reminder, kind, body) {
     const keys = await alertObject(this.env.ALERTS, "vapid-v1").vapid();
-    return sendPush(reminder.subscription, keys, kind);
+    const latest = await this.ctx.storage.get("reminder");
+    if (latest?.revision !== reminder.revision) return 204;
+    return sendPush(reminder.subscription, keys, kind, body);
   }
 
   async test() {
@@ -82,9 +84,10 @@ export class LedgerAlerts extends DurableObject {
       await this.ctx.storage.setAlarm(current.nextAt);
       return;
     }
+    const event = nextNotification(current, current.nextAt - 1);
     let status;
     try {
-      status = await this.deliver(current, "closing");
+      status = await this.deliver(current, "closing", event?.body);
     } catch {
       status = 503;
     }
@@ -98,7 +101,7 @@ export class LedgerAlerts extends DurableObject {
       await this.save({ ...current, attempts: current.attempts + 1 }, Date.now() + 15 * MINUTE);
       return;
     }
-    const nextAt = nextReminder(current.days, current.zone, Math.max(Date.now(), current.nextAt));
+    const nextAt = nextNotification(current, Math.max(Date.now(), current.nextAt))?.at ?? null;
     await this.save({ ...current, nextAt, attempts: 0 });
   }
 }

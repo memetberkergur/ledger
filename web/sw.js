@@ -1,4 +1,4 @@
-const CACHE = "ledger-shell-v1.0.2";
+const CACHE = "ledger-shell-v1.0.2" + "-reminders";
 const SHELL = ["/", "/style.css?v=1.0.2", "/app.js?v=1.0.2", "/model.js?v=1.0.2", "/views.js?v=1.0.2", "/forms.js?v=1.0.2",
   "/budget-store.js?v=1.0.2", "/budget-changes.js?v=1.0.2", "/pdf-preview.js?v=1.0.2", "/statement-parser.js?v=1.0.2",
   "/closing-alerts.js?v=1.0.2",
@@ -21,13 +21,13 @@ self.addEventListener("fetch", event => {
 });
 
 self.addEventListener("push", event => {
-  let kind;
-  try { kind = event.data?.json()?.kind; }
-  catch { kind = "closing"; }
-  const isTest = kind === "test";
+  let payload;
+  try { payload = event.data?.json(); }
+  catch { payload = null; }
+  const isTest = payload?.kind === "test";
   event.waitUntil(self.registration.showNotification("Ledger", {
-    body: isTest ? "Test bildirimi çalışıyor." : "Bugün kredi kartı hesap kesim günün.",
-    icon: "/icon-192.png", tag: isTest ? "ledger-test" : "ledger-closing",
+    body: isTest ? "Test bildirimi çalışıyor." : payload?.body || "Bugün kredi kartı hesap kesim günün.",
+    icon: "/icon-192.png", tag: isTest ? "ledger-test" : payload?.body ? undefined : "ledger-closing",
   }));
 });
 

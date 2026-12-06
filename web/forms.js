@@ -17,7 +17,27 @@ const end = '<button class="primary full" type="submit">Kaydet</button>';
 export function profileForm(profile) {
   return '<form>' + field("Görünen ad (isteğe bağlı)", input("name", profile.name, 'maxlength="100" autocomplete="given-name"')) +
     field("Aylık birikim hedefi (₺)", input("target", (profile.target || 0) / 100, decimal)) + end +
-    '<button class="soft full" type="button" data-action="alerts">Hesap kesim bildirimleri</button></form>';
+    '<button class="soft full" type="button" data-action="alerts">Bildirimler</button></form>';
+}
+
+function cardReminderFields(entry) {
+  return field("Hesap kesim günü", input("closingDay", entry.closingDay || "",
+    'type="number" inputmode="numeric" min="1" max="31" step="1" placeholder="1–31"')) +
+    field("Kesimden kaç gün sonra son ödeme?", input("paymentDays", entry.paymentDays ?? 10,
+      'type="number" inputmode="numeric" min="1" max="31" step="1"')) +
+    '<label class="check-label"><input type="checkbox" name="cardAlerts"' +
+    (entry.cardAlerts ? " checked" : "") + '> Bu kart için bildirim gönder</label>' +
+    '<p class="muted">Kesimden 10, 3 ve 1 gün önce hatırlatır. Ödenmemiş ekstre için son ödeme tarihinden bir gün önce uyarır. Bildirim iznini Profil’den açabilirsin.</p>';
+}
+
+function regularReminderFields(entry) {
+  return '<label class="check-label"><input type="checkbox" name="regularAlert"' +
+    (entry.regularAlert ? " checked" : "") + '> Bu kayıt için hatırlatma al</label>' +
+    field("Her ay hangi gün?", input("reminderDay", entry.reminderDay || entry.payDay || "",
+      'type="number" inputmode="numeric" min="1" max="31" step="1" placeholder="1–31"')) +
+    field("Bildirimi ne zaman almak istersin?", select("reminderLead", {
+      0: "Aynı gün", 1: "1 gün önce", 3: "3 gün önce", 7: "7 gün önce", 10: "10 gün önce",
+    }, String(entry.reminderLead ?? 0)));
 }
 
 export function entryForm(entry, cards, creating) {
@@ -34,8 +54,7 @@ export function entryForm(entry, cards, creating) {
     field(kind === "card" ? "Bakiye ayı" : "Başlangıç ayı", input("month", entry.month,
       'type="month" min="2000-01" max="2099-12" required')) +
     (kind === "card" ? field("Toplam limit (₺)", input("limit", entry.limit === undefined ? "" : entry.limit / 100, decimal)) +
-      field("Hesap kesim günü (isteğe bağlı)", input("closingDay", entry.closingDay || "",
-        'type="number" inputmode="numeric" min="1" max="31" step="1" placeholder="1–31"')) +
+      cardReminderFields(entry) +
       field("Giriş biçimi", select("balanceMode", { debt: "Borç", available: "Kullanılabilir limit" }, "debt")) : "") +
     field((kind === "card" ? "Borç veya kullanılabilir limit" : labels[kind] || "Tutar") + " (₺)",
       input("amount", entry.amount === undefined ? "" : entry.amount / 100, decimal)) +
@@ -43,6 +62,7 @@ export function entryForm(entry, cards, creating) {
     (kind === "salary" ? field("Maaş günü (isteğe bağlı)", input("payDay", entry.payDay || "",
       'type="number" inputmode="numeric" min="1" max="31" step="1" placeholder="1–31"')) : "") +
     (regular ? field("Kaç ay? (0 = süresiz)", input("months", entry.months || 0, integer + ' min="0"')) : "") +
+    (regular ? regularReminderFields(entry) : "") +
     (kind === "installment" ? '<div class="pair">' +
       field("İlk gösterilecek taksit", input("index", entry.index || 1, integer + ' min="1"')) +
       field("Toplam taksit", input("months", entry.months || 2, integer + ' min="1"')) + '</div>' : "") +
@@ -60,10 +80,18 @@ export function readEntry(values, existing) {
   const entered = toCents(data.amount);
   const available = data.balanceMode === "available";
   if (available && entered > limit) throw new Error("Kullanılabilir limit toplam limiti aşamaz.");
+  const closingDay = Number(data.closingDay || 0);
+  const paymentDays = Number(data.paymentDays || 10);
+  const cardAlerts = values.has("cardAlerts");
+  const regularAlert = values.has("regularAlert");
+  const reminderDay = Number(data.reminderDay || data.payDay || 0);
+  const reminderLead = Number(data.reminderLead || 0);
+  if (regularAlert && !reminderDay) throw new Error("Hatırlatma için ayın gününü gir.");
+  if (cardAlerts && !closingDay) throw new Error("Hatırlatma için hesap kesim gününü gir.");
   return {
     ...existing, ...data, id: existing.id || id(),
-    amount: available ? limit - entered : entered, limit, closingDay: Number(data.closingDay || 0),
-    payDay: Number(data.payDay || 0),
+    amount: available ? limit - entered : entered, limit, closingDay, paymentDays, cardAlerts,
+    payDay: Number(data.payDay || 0), regularAlert, reminderDay, reminderLead,
     monthly: toCents(data.monthly || 0), months: Number(data.months || 0),
     index: Number(data.index || 1),
   };
