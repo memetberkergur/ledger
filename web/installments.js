@@ -7,11 +7,16 @@ function purchaseDay(value) {
     ? [Number(day), number] : value;
 }
 
-export function planAnchor(row) {
-  if (row.kind !== "installment" || !row.card || !row.sourceDate || !row.sourceTitle) return "";
+export function planCycle(row) {
+  if (row.kind !== "installment" || !row.card || !row.sourceTitle) return "";
   const [year, month] = row.month.split("-").map(Number);
   const first = year * 12 + month - row.index;
-  return JSON.stringify([row.card, purchaseDay(row.sourceDate), row.months, first]);
+  return JSON.stringify([row.card, row.months, first]);
+}
+
+function planAnchor(row) {
+  const cycle = planCycle(row);
+  return cycle && JSON.stringify([cycle, row.sourceDate ? purchaseDay(row.sourceDate) : null]);
 }
 
 const unreadable = /[\u0000-\u0008\u000e-\u001f\u007f-\u009f\uE000-\uF8FF\uFFFD□▯☒]/gu;
@@ -26,9 +31,9 @@ export function planKey(row) {
   return anchor && anchor + merchantKey(row.sourceTitle);
 }
 
-export function matchesDamagedMerchant(left, right) {
-  const a = [...merchantKey(left.sourceTitle)];
-  const b = [...merchantKey(right.sourceTitle)];
+function matchesDamagedMerchant(left, right) {
+  const a = [...merchantKey(left)];
+  const b = [...merchantKey(right)];
   if (a.length !== b.length || a.length < 5) return false;
   let missing = 0;
   for (const [index, letter] of a.entries()) {
@@ -37,6 +42,36 @@ export function matchesDamagedMerchant(left, right) {
     missing++;
   }
   return missing === 1;
+}
+
+function nameTrigrams(name) {
+  const words = name.toLocaleLowerCase("tr").normalize("NFKD").replace(/\p{Mark}/gu, "")
+    .replace(/ı/g, "i").match(/[\p{Letter}\p{Number}]+/gu) || [];
+  const counts = new Map();
+  for (const word of words) {
+    const padded = "^" + word + "$";
+    for (let index = 0; index + 2 < padded.length; index++) {
+      const part = padded.slice(index, index + 3);
+      counts.set(part, (counts.get(part) || 0) + 1);
+    }
+  }
+  return counts;
+}
+
+function similarNames(left, right) {
+  const normalized = merchantKey(left);
+  if (!normalized) return false;
+  if (normalized === merchantKey(right) || matchesDamagedMerchant(left, right)) return true;
+  const a = nameTrigrams(left);
+  const b = nameTrigrams(right);
+  const size = counts => [...counts.values()].reduce((sum, count) => sum + count, 0);
+  const overlap = [...a].reduce((sum, [part, count]) => sum + Math.min(count, b.get(part) || 0), 0);
+  return 2 * overlap >= 0.75 * (size(a) + size(b));
+}
+
+export function similarMerchant(left, right) {
+  const names = [left.sourceTitle, ...(left.alternateSourceTitles || [])];
+  return names.some(name => similarNames(name, right.sourceTitle));
 }
 
 export const postedMonths = row => row.statementMonths || [row.month];
@@ -67,6 +102,8 @@ export function mergeInstallment(target, row) {
     target.month = row.month;
     target.index = row.index;
   }
+  target.alternateSourceTitles = [...new Set([target.sourceTitle, row.sourceTitle,
+    ...(target.alternateSourceTitles || []), ...(row.alternateSourceTitles || [])])].slice(0, 12);
   if (merchantKey(target.sourceTitle).includes("*") && !merchantKey(row.sourceTitle).includes("*")) {
     if (target.title === target.sourceTitle) target.title = row.title;
     target.sourceTitle = row.sourceTitle;
@@ -96,15 +133,15 @@ export function reconcileInstallments(budget) {
   const plans = new Map();
   const aliases = new Map();
   budget.entries = budget.entries.filter(row => {
-    const key = planAnchor(row);
+    const key = planCycle(row);
     if (!key) return true;
     const candidates = plans.get(key) || [];
     const compatible = candidates.filter(plan => differentStatements(plan.sources, row));
     const exact = compatible.filter(plan => planKey(plan.row) === planKey(row));
-    const damaged = compatible.filter(plan => installmentAmount(plan.row, row.month) === row.amount &&
-      matchesDamagedMerchant(plan.row, row));
+    const similar = compatible.filter(plan => installmentAmount(plan.row, row.month) === row.amount &&
+      similarMerchant(plan.row, row));
     const match = exact.find(plan => installmentAmount(plan.row, row.month) === row.amount) ??
-      exact[0] ?? (damaged.length === 1 ? damaged[0] : undefined);
+      exact[0] ?? (similar.length === 1 ? similar[0] : undefined);
     if (!match) {
       const sources = new Map();
       trackSources(sources, row);

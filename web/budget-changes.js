@@ -1,6 +1,6 @@
 import { cardChargeMonth, currentMonth, isDebt, period, shift } from "./model.js?v=1.0.2";
 
-import { installmentAmount, matchesDamagedMerchant, mergeInstallment, planAnchor, planKey, postedMonths, statementSource } from "./installments.js?v=1.0.2";
+import { installmentAmount, mergeInstallment, planCycle, planKey, postedMonths, similarMerchant, statementSource } from "./installments.js?v=1.0.2";
 
 const validMonth = month => /^20\d{2}-(0[1-9]|1[0-2])$/.test(month);
 const validCents = amount => Number.isSafeInteger(amount) && amount >= 0 && amount <= 10 ** 12;
@@ -66,23 +66,23 @@ function importRows(budget, rows) {
   const existing = new Map(budget.entries.map(row => [row.id, row]));
   const plans = new Map();
   for (const row of budget.entries) {
-    const key = planAnchor(row);
+    const key = planCycle(row);
     if (!key) continue;
     if (!plans.has(key)) plans.set(key, []);
     plans.get(key).push(row);
   }
   const matched = new Set(rows.filter(row => existing.has(row.id)).map(row => row.id));
   const pairs = new Map();
-  for (const match of ["name-and-amount", "name", "damaged-name"]) {
+  for (const match of ["name-and-amount", "name", "similar-name"]) {
     for (const row of rows) {
       if (existing.has(row.id) || pairs.has(row.id)) continue;
-      const candidates = (plans.get(planAnchor(row)) || []).filter(item => {
+      const candidates = (plans.get(planCycle(row)) || []).filter(item => {
         if (matched.has(item.id)) return false;
         const sameAmount = installmentAmount(item, row.month) === row.amount;
-        if (match === "damaged-name") return sameAmount && matchesDamagedMerchant(item, row);
+        if (match === "similar-name") return sameAmount && similarMerchant(item, row);
         return planKey(item) === planKey(row) && (match === "name" || sameAmount);
       });
-      const candidate = match === "damaged-name" && candidates.length !== 1 ? undefined : candidates[0];
+      const candidate = match === "similar-name" && candidates.length !== 1 ? undefined : candidates[0];
       if (!candidate) continue;
       matched.add(candidate.id);
       pairs.set(row.id, candidate);

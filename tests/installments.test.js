@@ -257,3 +257,38 @@ test("dated card purchases after closing move to the next month's forecast until
     return { id: "qnb-dddddddddddddddd-0", kind: "expense", title: "Ekstre harcaması", card: card.id, month: january };
   }
 });
+
+test("similar merchant names and equal amounts collapse three statement copies", () => {
+  const copies = [
+    { ...november, title: "ANADOLU ELEKTRONİK MAĞAZASI", sourceTitle: "ANADOLU ELEKTRONİK MAĞAZASI" },
+    { ...december, title: "ANADOLU ELEKTRONİK MAĞAZA", sourceTitle: "ANADOLU ELEKTRONİK MAĞAZA",
+      sourceDate: "09.08.2026", amount: november.amount },
+    { ...january, title: "ANADOLU ELEKTRONIK MAGAZA IST", sourceTitle: "ANADOLU ELEKTRONIK MAGAZA IST" },
+  ];
+  const imported = budget();
+  copies.forEach(row => importStatement(imported, [row]));
+  const legacy = budget();
+  legacy.entries.push(...structuredClone(copies));
+  reconcileInstallments(legacy);
+  for (const state of [imported, legacy]) {
+    assert.equal(state.entries.filter(row => row.kind === "installment").length, 1);
+    assert.deepEqual(installments(state, "2027-01").map(row => [row.step, row.amount]), [[6, 1000]]);
+    assert.equal(installments(state, "2027-02").length, 0);
+  }
+});
+
+test("similar names cannot merge charges with different amounts or two rows in one statement", () => {
+  const first = { ...november, title: "ANADOLU ELEKTRONİK MAĞAZASI", sourceTitle: "ANADOLU ELEKTRONİK MAĞAZASI" };
+  const second = { ...december, title: "ANADOLU ELEKTRONİK MAĞAZA", sourceTitle: "ANADOLU ELEKTRONİK MAĞAZA" };
+  const differentAmounts = budget();
+  importStatement(differentAmounts, [first]);
+  importStatement(differentAmounts, [second]);
+  reconcileInstallments(differentAmounts);
+  assert.equal(installments(differentAmounts, "2027-01").length, 2);
+
+  const sameStatement = budget();
+  const anotherPurchase = { ...first, id: first.id.replace(/0$/, "1"), title: second.title, sourceTitle: second.sourceTitle };
+  importStatement(sameStatement, [first, anotherPurchase]);
+  reconcileInstallments(sameStatement);
+  assert.equal(installments(sameStatement, "2026-12").length, 2);
+});
