@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { monthlyInstallmentLoad } from "../web/installment-chart.js";
+import { parseStatement } from "../web/statement-parser.js";
 import { applyChange } from "../web/budget-changes.js";
 import { reconcileInstallments } from "../web/installments.js";
 import { cardBalance, period, statementRows } from "../web/model.js";
-import { banking, bankStatement, home } from "../web/views.js";
+import { banking, bankStatement, home, records } from "../web/views.js";
 
 const card = { kind: "card", id: "qnb", title: "QNB Kart", bank: "QNB", month: "2026-11", amount: 0, limit: 50000 };
 const budget = () => ({ profile: {}, entries: [{ ...card }], payments: [], cardMonths: [] });
@@ -41,8 +43,8 @@ test("November 4/6 advances through January 6/6 and leaves old debt separate", (
   assert.equal(cardBalance(state, card.id, "2026-12").newDue, 1001);
   assert.equal(cardBalance(state, card.id, "2026-12").pastDue, 1000);
   assert.deepEqual(installments(state, "2027-01").map(row => row.step), [6]);
-  assert.match(home(state, "2027-01"), /data-group="Kredi kartı taksitleri"[\s\S]*data-group="QNB"[\s\S]*6\/6 taksit/);
-  assert.doesNotMatch(banking(state, "2027-01"), /<h2>Taksitler<\/h2>|6\/6 taksit/);
+  assert.match(banking(state, "2027-01"), /<h2>Kredi kartı taksitleri<\/h2>[\s\S]*data-group="QNB"[\s\S]*6\/6 taksit/);
+  assert.doesNotMatch(home(state, "2027-01"), /6\/6 taksit/);
   assert.doesNotMatch(bankStatement(state, card, "2027-01"), /6\/6 taksit/);
 
   importStatement(state, [january]);
@@ -114,4 +116,144 @@ test("distinct readable merchants with the same dates and amount stay separate",
   importStatement(state, [{ ...december, title: "Onur Motorlu", sourceTitle: "Onur Motorlu", amount: 1000 }]);
   reconcileInstallments(state);
   assert.deepEqual(installments(state, "2027-01").map(row => row.title), ["Uğur Motorlu", "Onur Motorlu"]);
+});
+
+test("remaining installment months shrink by one as the selected month advances", () => {
+  const state = budget();
+  importStatement(state, [{ ...november, index: 1 }]);
+  const december = monthlyInstallmentLoad(state, "2026-12");
+  const january = monthlyInstallmentLoad(state, "2027-01");
+  assert.equal(december.length, 5);
+  assert.equal(january.length, 4);
+  assert.deepEqual(january, december.slice(1));
+  assert.equal(january.at(-1).month, "2027-04");
+
+  const html = banking(state, "2027-01");
+  assert.match(html, /Kalan taksitler/);
+  assert.doesNotMatch(html, /ay kaldı|Son taksit ayı/);
+  assert.equal([...html.matchAll(/<abbr/g)].length, 4);
+  assert.match(html, /class="installment-bars"/);
+  assert.match(html, /<b>₺10<\/b>/);
+  assert.doesNotMatch(banking(state, "2027-05"), /Kalan taksitler|installment-bars/);
+});
+
+test("grouped installment bars separate each bank without changing the monthly total", () => {
+  const state = budget();
+  state.entries.push({ ...card, id: "garanti", title: "Garanti Kart", bank: "Garanti BBVA" });
+  importStatement(state, [november]);
+  importStatement(state, [{
+    ...november, id: "garanti-dddddddddddddddd-0", card: "garanti", index: 2, months: 3, amount: 800,
+  }]);
+  const [december, january] = monthlyInstallmentLoad(state, "2026-12");
+  assert.deepEqual(Object.fromEntries(december.amounts), { QNB: 1000, "Garanti BBVA": 800 });
+  assert.equal(december.total, 1800);
+  assert.deepEqual(Object.fromEntries(january.amounts), { QNB: 1000 });
+  const html = banking(state, "2026-12");
+  assert.match(html, /class="installment-legend bank-bar-legend".*Garanti BBVA.*QNB.*class="installment-bars"/);
+  assert.equal([...html.matchAll(/class="installment-bars"/g)].length, 2);
+  assert.match(html, /Garanti BBVA · ₺8,00/);
+  assert.match(html, /QNB · ₺10,00/);
+});
+
+test("the ring sizes each merchant by its share of the selected month's installments", () => {
+  const state = budget();
+  importStatement(state, [
+    { ...november, title: "Marka A", amount: 1_000_000 },
+    { ...november, id: november.id.replace(/0$/, "1"), title: "Marka A", amount: 500_000 },
+    { ...november, id: november.id.replace(/0$/, "2"), title: "Marka B", amount: 500_000, index: 2, months: 3 },
+  ]);
+  const december = home(state, "2026-12");
+  assert.match(december, /Bu ayın taksit dağılımı/);
+  assert.match(december, /class="bank-debt-ring"[^>]*0% 75%.*75% 100%/);
+  assert.match(december, /class="installment-legend debt-legend".*Marka A<b>₺15.000.*Marka B<b>₺5.000/);
+  const january = home(state, "2027-01");
+  assert.doesNotMatch(january, /Marka B/);
+  assert.match(january, /class="bank-debt-ring".*₺15.000/);
+});
+
+test("the overview charts all expense categories once and payments sit beside their records", () => {
+  const state = budget();
+  state.entries.push(
+    { id: "rent", kind: "fixed", title: "Ev kirası", category: "Kira", month: november.month, amount: 2000 },
+    { id: "bill", kind: "fixed", title: "Elektrik", category: "Fatura", month: november.month, amount: 250 },
+    { id: "loan", kind: "loan", title: "İhtiyaç", bank: "QNB", month: november.month, amount: 2000, monthly: 500 },
+  );
+  importStatement(state, [november], 1000);
+  const summary = home(state, "2026-11");
+  const banks = banking(state, "2026-11");
+  const recordView = records(state, "2026-11");
+  assert.match(summary, /Gider dağılımı.*Bu ayın taksit dağılımı/);
+  assert.equal([...summary.matchAll(/class="bank-debt-ring"/g)].length, 2);
+  assert.doesNotMatch(summary, /class="installment-bars"/);
+  assert.match(banks, /Kalan taksitler/);
+  assert.match(summary, /class="bank-debt-ring"[^>]*.*₺38/);
+  assert.match(summary, /Kira<b>₺20.*QNB<b>₺10.*Banka kredileri<b>₺5.*Fatura<b>₺3/);
+  assert.doesNotMatch(summary, /data-card-payment|data-payment=/);
+  assert.match(banks, /class="bank-card".*data-card-payment="qnb"/);
+  assert.match(banks, /data-payment="loan:2026-11"/);
+  assert.match(recordView, /<h2>Kira<\/h2>.*Ev kirası/);
+  assert.doesNotMatch(recordView, /data-payment="rent:2026-11"/);
+});
+
+test("rent is automatically marked paid from the fifth in device-local time", () => {
+  const state = budget();
+  state.entries.push({ id: "rent", kind: "fixed", title: "Ev kirası", category: "Kira",
+    month: "2026-11", amount: 2000 });
+  const before = period(state, "2026-12", new Date(2026, 11, 4, 23, 59));
+  const dueDay = period(state, "2026-12", new Date(2026, 11, 5, 0, 0));
+  assert.equal(before.outgoing[0].paid, false);
+  assert.equal(before.pending, 2000);
+  assert.equal(dueDay.outgoing[0].paid, true);
+  assert.equal(dueDay.pending, 0);
+  assert.equal(period(state, "2027-01", new Date(2026, 11, 5)).outgoing[0].paid, false);
+  assert.deepEqual(state.payments, []);
+});
+
+test("records list rent once and infer income and expense status without approval", () => {
+  const state = budget();
+  state.entries.push(
+    { id: "rent", kind: "fixed", title: "Ev kirası", category: "Kira", month: "2026-11", amount: 2000 },
+    { id: "income", kind: "income", title: "Ek gelir", payDay: 31, month: "2026-11", amount: 3000 },
+    { id: "expense", kind: "expense", title: "Market fişi", month: "2027-02", amount: 1200 },
+  );
+  const before = period(state, "2027-02", new Date(2027, 1, 27));
+  const after = period(state, "2027-02", new Date(2027, 1, 28));
+  assert.equal(before.income[0].paid, false);
+  assert.equal(after.income[0].paid, true);
+  assert.equal(before.outgoing.find(row => row.id === "expense").paid, true);
+  assert.equal(before.plannedOut, 3200);
+  const html = records(state, "2027-02");
+  assert.equal([...html.matchAll(/Ev kirası/g)].length, 1);
+  assert.doesNotMatch(html, /type="checkbox"|Gelir onayları|Gider ödemeleri/);
+});
+
+test("dated card purchases after closing move to the next month's forecast until its statement arrives", () => {
+  const state = budget();
+  state.entries[0].closingDay = 20;
+  const december = "2026-12";
+  const january = "2027-01";
+  const info = parseStatement("Hesap kesim tarihi: 18 Aralık 2026");
+  assert.equal(info.closingDate, "2026-12-18");
+  assert.equal(info.month, december);
+  applyChange(state, "entries", { entries: [], import: true, statement: {
+    card: card.id, month: december, paid: 0, total: 3000,
+    closingDate: info.closingDate, sourceDigest: "cccccccccccccccc",
+  } });
+  applyChange(state, "entries", { entries: [{
+    id: "manual", kind: "expense", title: "Yeni harcama", card: card.id, month: december,
+    amount: 2000, purchaseDate: "2026-12-19",
+  }] });
+  assert.equal(state.entries.at(-1).month, january);
+  assert.equal(period(state, december).plannedOut, 3000);
+  assert.equal(period(state, january).plannedOut, 2000);
+  assert.equal(cardBalance(state, card.id, january).newDue, 0);
+  assert.match(bankStatement(state, card, january), /Eklenen kart harcamaları.*Yeni harcama/);
+
+  importStatement(state, [{ ...januaryRow(), amount: 2000 }]);
+  assert.equal(period(state, january).plannedOut, 5000);
+  assert.equal(period(state, january).outgoing.filter(row => row.id === "manual").length, 0);
+
+  function januaryRow() {
+    return { id: "qnb-dddddddddddddddd-0", kind: "expense", title: "Ekstre harcaması", card: card.id, month: january };
+  }
 });

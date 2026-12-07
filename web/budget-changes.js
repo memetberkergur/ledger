@@ -1,4 +1,4 @@
-import { currentMonth, isDebt, period, shift } from "./model.js?v=1.0.2";
+import { cardChargeMonth, currentMonth, isDebt, period, shift } from "./model.js?v=1.0.2";
 
 import { installmentAmount, matchesDamagedMerchant, mergeInstallment, planAnchor, planKey, postedMonths, statementSource } from "./installments.js?v=1.0.2";
 
@@ -10,6 +10,21 @@ function setPayment(budget, id, paid) {
   if (paid) payments.add(id);
   else payments.delete(id);
   budget.payments = [...payments];
+}
+
+function validDate(value) {
+  if (!/^20\d{2}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function assignCardChargeMonth(budget, row) {
+  if (row.kind !== "expense" || !row.card || !row.purchaseDate) return;
+  if (!validDate(row.purchaseDate)) throw new Error("İşlem tarihi geçersiz.");
+  const card = budget.entries.find(item => item.kind === "card" && item.id === row.card);
+  if (!card) throw new Error("Bağlı kredi kartı bulunamadı.");
+  const statement = (budget.cardMonths || []).find(item => item.card === row.card && item.month === row.purchaseDate.slice(0, 7));
+  row.month = cardChargeMonth(card, row.purchaseDate, statement);
 }
 
 function setCardMonth(budget, data) {
@@ -27,6 +42,9 @@ function setCardMonth(budget, data) {
   if (data.sourceDigest) {
     const target = entry || budget.cardMonths[budget.cardMonths.length - 1];
     target.sourceDigest = data.sourceDigest;
+    if (validDate(data.closingDate) && data.closingDate.slice(0, 7) === data.month) {
+      target.closingDate = data.closingDate;
+    }
   }
 }
 
@@ -112,7 +130,10 @@ function reassignStatement(budget, statement) {
 }
 
 function saveEntries(budget, data) {
-  data.entries.forEach(checkEntry);
+  for (const row of data.entries) {
+    if (!data.import) assignCardChargeMonth(budget, row);
+    checkEntry(row);
+  }
   if (data.import) {
     reassignStatement(budget, data.statement);
     importRows(budget, data.entries);

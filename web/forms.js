@@ -45,6 +45,9 @@ export function entryForm(entry, cards, creating) {
   const bankKind = kind === "loan" || kind === "card";
   const regular = ["salary", "income", "fixed"].includes(kind);
   const linked = ["expense", "installment"].includes(kind);
+  const date = new Date().toLocaleDateString("sv-SE");
+  const purchaseDate = entry.purchaseDate || (creating ?
+    (date.startsWith(entry.month + "-") ? date : entry.month + "-01") : "");
   const labels = { loan: "Başlangıçtaki kalan borç",
     owed: "Kalan borç", lent: "Kalan alacak", installment: "Taksit tutarı" };
   return '<form>' +
@@ -59,7 +62,8 @@ export function entryForm(entry, cards, creating) {
     field((kind === "card" ? "Borç veya kullanılabilir limit" : labels[kind] || "Tutar") + " (₺)",
       input("amount", entry.amount === undefined ? "" : entry.amount / 100, decimal)) +
     (isDebt(kind) ? field("Aylık ödeme (₺)", input("monthly", entry.monthly ? entry.monthly / 100 : "", decimal)) : "") +
-    (kind === "salary" ? field("Maaş günü (isteğe bağlı)", input("payDay", entry.payDay || "",
+    (["salary", "income"].includes(kind) ? field(kind === "salary" ? "Maaş günü" : "Gelir günü",
+      input("payDay", entry.payDay || entry.reminderDay || 1,
       'type="number" inputmode="numeric" min="1" max="31" step="1" placeholder="1–31"')) : "") +
     (regular ? field("Kaç ay? (0 = süresiz)", input("months", entry.months || 0, integer + ' min="0"')) : "") +
     (regular ? regularReminderFields(entry) : "") +
@@ -70,6 +74,9 @@ export function entryForm(entry, cards, creating) {
       field("Kategori", select("category", choices(categories), entry.category || "Diğer giderler")) : "") +
     (linked ? field("Bağlı kredi kartı", select("card", { "": "Yok",
       ...Object.fromEntries(cards.map(card => [card.id, card.title])) }, entry.card)) : "") +
+    (kind === "expense" && !entry.sourceDate ? '<div data-purchase-date hidden>' +
+      field("İşlem tarihi", input("purchaseDate", purchaseDate, 'type="date" min="2000-01-01" max="2099-12-31"')) +
+      '<p class="muted">Kesimden sonraki harcama bir sonraki aya eklenir.</p></div>' : "") +
     end + (!creating ? '<button class="danger full" type="button" data-action="delete" data-id="' +
       entry.id + '">Kaydı sil</button>' : "") + '</form>';
 }
@@ -89,7 +96,7 @@ export function readEntry(values, existing) {
   if (regularAlert && !reminderDay) throw new Error("Hatırlatma için ayın gününü gir.");
   if (cardAlerts && !closingDay) throw new Error("Hatırlatma için hesap kesim gününü gir.");
   return {
-    ...existing, ...data, id: existing.id || id(),
+    ...existing, ...data, id: existing.id || id(), purchaseDate: data.card ? data.purchaseDate || "" : "",
     amount: available ? limit - entered : entered, limit, closingDay, paymentDays, cardAlerts,
     payDay: Number(data.payDay || 0), regularAlert, reminderDay, reminderLead,
     monthly: toCents(data.monthly || 0), months: Number(data.months || 0),

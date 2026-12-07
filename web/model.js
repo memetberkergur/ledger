@@ -14,10 +14,13 @@ const tl = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY" }
 const months = new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric" });
 export const money = cents => tl.format(cents / 100);
 export const monthLabel = month => months.format(new Date(month + "-01T12:00:00"));
-export function closingDateLabel(month, day) {
+function dayInMonth(month, day) {
   const [year, number] = month.split("-").map(Number);
-  const end = new Date(year, number, 0).getDate();
-  return Math.min(day, end) + " " + monthLabel(month);
+  return Math.min(day, new Date(year, number, 0).getDate());
+}
+
+export function closingDateLabel(month, day) {
+  return dayInMonth(month, day) + " " + monthLabel(month);
 }
 export const currentMonth = () => new Date().toLocaleDateString("sv-SE").slice(0, 7);
 const serial = month => Number(month.slice(0, 4)) * 12 + Number(month.slice(5)) - 1;
@@ -25,6 +28,14 @@ export function shift(month, offset) {
   const value = serial(month) + offset;
   return String(Math.floor(value / 12)) + "-" + String(value % 12 + 1).padStart(2, "0");
 }
+export function cardChargeMonth(card, date, statement) {
+  const month = date.slice(0, 7);
+  const closing = statement?.closingDate || (card.closingDay &&
+    month + "-" + String(dayInMonth(month, card.closingDay)).padStart(2, "0"));
+  const alreadyImported = statement?.total != null || Boolean(statement?.sourceDigest);
+  return (closing ? date > closing : alreadyImported) ? shift(month, 1) : month;
+}
+
 export const isDebt = kind => ["loan", "owed", "lent"].includes(kind);
 export const toCents = value => Math.round(Number(String(value).replace(",", ".")) * 100);
 export const id = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
@@ -42,28 +53,44 @@ function amountFor(entry, elapsed, month) {
   return !entry.months || elapsed < entry.months ? entry.amount : 0;
 }
 
-export function period(state, month) {
+export const isRent = row => !row.card && row.category === "Kira" && ["fixed", "expense"].includes(row.kind);
+
+const isIncome = row => row.kind === "salary" || row.kind === "income";
+export const incomePayDay = row => row.payDay || row.reminderDay || 1;
+
+function paymentRecorded(entry, month, date, marked) {
+  if (isRent(entry)) return date >= month + "-05";
+  if (isIncome(entry)) return date >= month + "-" + String(dayInMonth(month, incomePayDay(entry))).padStart(2, "0");
+  if (!entry.card && entry.kind === "expense") return true;
+  if (!entry.card && ["fixed", "installment"].includes(entry.kind)) return date.slice(0, 7) >= month;
+  return marked;
+}
+
+export function period(state, month, today = new Date()) {
+  const date = today.toLocaleDateString("sv-SE");
   const ticks = new Set(state.payments);
   const cards = new Set(state.entries.filter(entry => entry.kind === "card").map(entry => entry.id));
   const rows = state.entries.filter(entry => !entry.card || cards.has(entry.card)).map(entry => {
     const elapsed = serial(month) - serial(entry.month);
     const key = entry.id + ":" + month;
     return {
-      ...entry, key, paid: ticks.has(key), amount: amountFor(entry, elapsed, month), originalAmount: entry.amount,
+      ...entry, key, paid: paymentRecorded(entry, month, date, ticks.has(key)),
+      amount: amountFor(entry, elapsed, month), originalAmount: entry.amount,
       step: entry.index + elapsed, elapsed,
     };
   }).filter(row => row.amount);
-  const income = rows.filter(row => ["salary", "income"].includes(row.kind));
+  const income = rows.filter(isIncome);
   const incoming = rows.filter(row => row.kind === "lent");
   const balances = [...cards].map(card => cardBalance(state, card, month));
   const importedStatements = new Set(balances.filter(item => item.importedStatement).map(item => item.card));
-  const projectedInstallment = row => row.card && row.kind === "installment" && !postedMonths(row).includes(month);
+  const projectedCharge = row => row.card && (row.purchaseDate ||
+    (row.kind === "installment" && !postedMonths(row).includes(month)));
   const outgoing = rows.filter(row => !["salary", "income", "lent"].includes(row.kind) &&
-    !(importedStatements.has(row.card) && projectedInstallment(row)));
+    !(importedStatements.has(row.card) && projectedCharge(row)));
   const sum = items => items.reduce((total, item) => total + item.amount, 0);
   const plannedIn = sum(income) + sum(incoming);
   const outsideCards = outgoing.filter(row => !row.card);
-  const projected = outgoing.filter(projectedInstallment);
+  const projected = outgoing.filter(projectedCharge);
   const statementTotal = balances.reduce((sum, item) => sum + (item.hasStatement ? item.due : 0), 0);
   const plannedOut = sum(outsideCards) + sum(projected) + statementTotal;
   return { outgoing, incoming, income, balances, plannedIn, plannedOut, statementTotal,
@@ -72,7 +99,7 @@ export function period(state, month) {
 }
 
 export function statementRows(outgoing, cardId, month) {
-  return outgoing.filter(row => row.card === cardId &&
+  return outgoing.filter(row => row.card === cardId && !row.purchaseDate &&
     (row.kind !== "installment" || postedMonths(row).includes(month)));
 }
 

@@ -58,17 +58,21 @@ function parseRow(line) {
   return title ? { date, title, category, amount: cents(amount), index, total } : null;
 }
 
-export function statementMonth(text) {
+function statementDate(text) {
   const date = CLOSING.exec(lower(text))?.[1];
   if (!date) return null;
-  const [, month, year] = date.split(/[./\s]+/);
+  const [day, month, year] = date.split(/[./\s]+/);
   const number = MONTHS.includes(month) ? MONTHS.indexOf(month) + 1 : Number(month);
   return year && number >= 1 && number <= 12
-    ? (year.length === 2 ? "20" + year : year) + "-" + String(number).padStart(2, "0") : null;
+    ? (year.length === 2 ? "20" + year : year) + "-" + String(number).padStart(2, "0") + "-" + day.padStart(2, "0")
+    : null;
 }
+
+export const statementMonth = text => statementDate(text)?.slice(0, 7) ?? null;
 
 export function parseStatement(text) {
   const balance = BALANCE.exec(lower(text));
-  return { rows: text.split("\n").map(parseRow).filter(Boolean),
-    month: statementMonth(text), total: balance ? cents(balance[1]) : null, bank: issuingBank(text) };
+  const closingDate = statementDate(text);
+  return { rows: text.split("\n").map(parseRow).filter(Boolean), closingDate,
+    month: closingDate?.slice(0, 7) ?? null, total: balance ? cents(balance[1]) : null, bank: issuingBank(text) };
 }

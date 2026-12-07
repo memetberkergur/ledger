@@ -32,7 +32,7 @@ function render() {
   document.querySelector("nav").hidden = false;
   profileButton.textContent = state.profile.name ?
     state.profile.name[0].toLocaleUpperCase("tr") : "◎";
-  document.querySelectorAll("[data-tab]").forEach(button => {
+  document.querySelectorAll("nav [data-tab]").forEach(button => {
     button.setAttribute("aria-current", button.dataset.tab === tab ? "page" : "false");
   });
   main.querySelectorAll("[data-partial]").forEach(tick => { tick.indeterminate = true; });
@@ -142,9 +142,27 @@ function editor(entry) {
   const cards = state.entries.filter(row => row.kind === "card");
   const creating = !entry.id;
   sheet(creating ? "Yeni kayıt" : kinds[entry.kind] + " düzenle", entryForm(entry, cards, creating), async data => {
-    await change("entries", { entries: [readEntry(data, entry)] }, "Kayıt kaydedildi.");
+    const row = readEntry(data, entry);
+    await change("entries", { entries: [row] });
     close();
+    const saved = state.entries.find(item => item.id === row.id);
+    toast(saved?.purchaseDate ? monthLabel(saved.month) + " kart giderine eklendi." : "Kayıt kaydedildi.");
+
   });
+  const dateField = modal.querySelector("[data-purchase-date]");
+  if (dateField) {
+    const date = dateField.querySelector("input");
+    const card = date.form.elements.card;
+    const monthField = date.form.elements.month.closest("label");
+    const showPurchaseDate = () => {
+      dateField.hidden = !card.value;
+      date.required = Boolean(card.value) && creating;
+      monthField.hidden = Boolean(card.value && date.value);
+    };
+    card.addEventListener("change", showPurchaseDate);
+    date.addEventListener("change", showPurchaseDate);
+    showPurchaseDate();
+  }
   const type = modal.querySelector('[name="kind"]');
   type?.addEventListener("change", () => {
     const draft = Object.fromEntries(new FormData(type.form));
@@ -155,7 +173,7 @@ function editor(entry) {
 function pdf(card) {
   sheet(card.title + " · PDF ekstre", pdfForm(), async data => {
     const { previewPdf } = await import("./pdf-preview.js?v=1.0.2");
-    const { rows, digest, month: detected, total, bank } = await previewPdf(data.get("pdf"));
+    const { rows, digest, month: detected, closingDate, total, bank } = await previewPdf(data.get("pdf"));
     const cards = state.entries.filter(row => row.kind === "card");
     const matching = cards.filter(row => row.bank === bank);
     const selectedCard = !bank || bank === card.bank ? card.id : matching.length === 1 ? matching[0].id : "";
@@ -184,11 +202,11 @@ function pdf(card) {
       if (status === "partial" && !(paid > 0 && paid < due)) {
         throw new Error("Kısmi ödeme sıfırdan büyük, ekstre borcundan küçük olmalı.");
       }
-      const statement = { card: destination.id, month: statementMonth, total, paid, sourceDigest: digest };
+      const statement = { card: destination.id, month: statementMonth, total, paid, closingDate, sourceDigest: digest };
       await change("entries", { entries, import: true, statement });
       month = statementMonth;
       chartOffset = 0;
-      tab = "home";
+      tab = "banks";
       render();
       toast(destination.title + " ekstresi · " + monthLabel(statementMonth));
       close();
@@ -236,7 +254,7 @@ const actions = {
       actions.statement(key);
     });
   },
-  manual: key => editor({ kind: "expense", month, card: key, title: "Kart ödemesi" }),
+  manual: key => editor({ kind: "expense", month, card: key, title: "Kart harcaması" }),
   delete: async key => {
     if (!window.confirm("Bu kayıt ve ödeme işaretleri silinsin mi?")) return;
     await change("delete", { id: key }, "Kayıt silindi.");
