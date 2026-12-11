@@ -1,4 +1,4 @@
-import { parseStatement } from "./statement-parser.js?v=1.0.2";
+import { isMaxipuanTable, parseStatement } from "./statement-parser.js?v=1.0.2";
 
 const MAX_BYTES = 12 * 1024 * 1024;
 const STATEMENT_GLYPHS = {
@@ -47,6 +47,38 @@ export function pageText(items) {
   return lines.join("\n");
 }
 
+function visualPageText(items) {
+  const words = items.filter(item => item.str?.trim()).sort((a, b) => b.transform[5] - a.transform[5]);
+  const lines = [];
+  let baseline;
+  for (const word of words) {
+    const y = word.transform[5];
+    if (baseline === undefined || baseline - y > 2) {
+      lines.push([]);
+      baseline = y;
+    }
+    lines.at(-1).push(word);
+  }
+  return lines.map(line => line.sort((a, b) => a.transform[4] - b.transform[4])
+    .map((word, index) => {
+      const previous = line[index - 1];
+      const gap = previous && word.transform[4] - previous.transform[4] - previous.width;
+      return (gap > 0.5 && !/\s$/.test(previous.str) && !/^\s/.test(word.str) ? " " : "") + word.str;
+    }).join("")).join("\n");
+}
+
+export function statementPageText(items) {
+  const linear = pageText(items);
+  if (!/max[iİı]puan/i.test(linear)) return linear;
+  const visual = visualPageText(items);
+  if (!isMaxipuanTable(visual)) return linear;
+  const original = parseStatement(linear);
+  const rebuilt = parseStatement(visual);
+  const installments = result => result.rows.filter(row => row.total > 1).length;
+  return rebuilt.rows.length > original.rows.length ||
+    (rebuilt.rows.length === original.rows.length && installments(rebuilt) > installments(original)) ? visual : linear;
+}
+
 export async function previewPdf(file) {
   if (!file?.size || file.size > MAX_BYTES) throw new Error("En fazla 12 MB boyutunda bir PDF seçin.");
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -61,7 +93,7 @@ export async function previewPdf(file) {
     for (let number = 1; number <= document.numPages; number++) {
       const page = await document.getPage(number);
       const content = await page.getTextContent();
-      pages.push(pageText(content.items));
+      pages.push(statementPageText(content.items));
       page.cleanup();
     }
   } catch {
