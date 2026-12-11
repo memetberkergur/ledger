@@ -383,3 +383,24 @@ test("deleting a statement removes only its card and month and preserves install
   assert.equal(installments(state, "2027-01")[0].step, 6);
   assert.doesNotMatch(bankStatement(state, card, november.month), /data-action="delete-statement"/);
 });
+
+test("World statement rows use the installment amount column and the descriptive installment ratio", () => {
+  const text = [
+    "YapıKredi WORLD Gold",
+    "İşlem Tarihi İşlemler Tutar(TL) Kalan Tutar/Taksit Puan",
+    "20 Haziran 2026 MAĞAZA A ANKARA TR 334,17",
+    "2.004,99 TL’lik işlemin 6 / 6 taksidi",
+    "08 Ağustos 2026 MAĞAZA B ANKARA TR 533,33 1.066,66 / 2",
+    "3.199,96 TL'lik işlemin 4 / 6 taksidi",
+    "14 Kasım 2026 MAĞAZA C 499,66 999,34 / 2 150",
+    "1.499,00 TL'lik işlemin 1 / 3 taksidi",
+    "22 Kasım 2026 MAĞAZA D 3.499,91 TL'lik işlemin 1 / 3 taksidi 1.166,63 2.333,28 / 2 70",
+    "23 Kasım 2026 NORMAL İŞLEM 250,00",
+  ].join("\n");
+  const { bank, rows } = parseStatement(text);
+  assert.equal(bank, "Yapı Kredi");
+  assert.deepEqual(rows.map(({ amount, index, total }) => [amount, index, total]), [
+    [33417, 6, 6], [53333, 4, 6], [49966, 1, 3], [116663, 1, 3], [25000, 1, 1],
+  ]);
+  assert.equal(parseStatement("07/12/2026 MAĞAZA 321,45 2/3").rows[0].total, 3);
+});
