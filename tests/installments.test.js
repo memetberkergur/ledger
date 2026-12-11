@@ -328,3 +328,40 @@ test("legacy statement payments become history and correcting new payments rever
   applyChange(state, "card-payment", { card: card.id, month, paid: 1_500_000 });
   assert.equal(currentDebt(), 3_000_000);
 });
+
+test("statement parser reads inline and wrapped installment ratios without borrowing transaction dates", () => {
+  const result = parseStatement([
+    "Yapı Kredi",
+    "05/12/2026 MAGAZA A (2 / 3) 1.500,00",
+    "06/12/2026 MAGAZA B 1.750,00 5/6 TAKSİT",
+    "07/12/2026 MAGAZA C 2.000,00",
+    "(2/3)",
+    "08/12/2026 MAGAZA D",
+    "1.250,00 3/3",
+    "09/12/2026 NORMAL HARCAMA 100,00",
+    "10/12/2026 DIGER HARCAMA 200,00",
+    "\f",
+    "2/3",
+  ].join("\n"));
+  assert.equal(result.bank, "Yapı Kredi");
+  assert.deepEqual(result.rows.map(({ title, index, total }) => [title, index, total]), [
+    ["MAGAZA A", 2, 3], ["MAGAZA B", 5, 6], ["MAGAZA C", 2, 3], ["MAGAZA D", 3, 3],
+    ["NORMAL HARCAMA", 1, 1], ["DIGER HARCAMA", 1, 1],
+  ]);
+});
+
+test("reimport upgrades a previously missed installment and handles shifted PDF rows", () => {
+  const state = budget();
+  const base = { ...november, kind: "expense", index: 1, months: 1 };
+  const other = { ...base, id: base.id.replace(/0$/, "1"), title: "Market", sourceTitle: "Market", amount: 700 };
+  importStatement(state, [{ ...base, title: "Mağaza (2/3)", sourceTitle: "Mağaza (2/3)" }, other]);
+  const fixed = { ...november, index: 2, months: 3 };
+  const recovered = { ...base, id: other.id, title: "Telefon", sourceTitle: "Telefon", amount: 500 };
+  const shifted = { ...other, id: other.id.replace(/1$/, "2") };
+  importStatement(state, [fixed, recovered, shifted]);
+  importStatement(state, [fixed, recovered, shifted]);
+  assert.deepEqual(state.entries.slice(1).map(row => [row.title, row.kind]), [
+    ["Mağaza", "installment"], ["Market", "expense"], ["Telefon", "expense"],
+  ]);
+  assert.deepEqual(installments(state, "2026-12").map(row => row.step), [3]);
+});

@@ -69,7 +69,7 @@ export async function previewPdf(file) {
   } finally {
     await task.destroy();
   }
-  const result = parseStatement(decodeStatementFont(pages.join("\n")));
+  const result = parseStatement(decodeStatementFont(pages.join("\n\f\n")));
   if (!result.rows.length) throw new Error("İşlem satırı bulunamadı. Metin seçilebilen bir PDF deneyin.");
   return { ...result, digest };
 }

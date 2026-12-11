@@ -1,6 +1,7 @@
+import { statementMerchant } from "./statement-parser.js?v=1.0.2";
 import { cardChargeMonth, currentMonth, isDebt, period, shift } from "./model.js?v=1.0.2";
 
-import { installmentAmount, mergeInstallment, planCycle, planKey, postedMonths, similarMerchant, statementSource } from "./installments.js?v=1.0.2";
+import { installmentAmount, mergeInstallment, planCycle, planKey, postedMonths, reconcileInstallments, similarMerchant, statementSource } from "./installments.js?v=1.0.2";
 
 const validMonth = month => /^20\d{2}-(0[1-9]|1[0-2])$/.test(month);
 const validCents = amount => Number.isSafeInteger(amount) && amount >= 0 && amount <= 10 ** 12;
@@ -71,7 +72,13 @@ function checkEntry(row) {
   row.title = row.title.trim();
 }
 
-function importRows(budget, rows) {
+function sameStatementLine(left, right) {
+  return left.sourceDate === right.sourceDate && statementMerchant(left.sourceTitle || left.title) ===
+    statementMerchant(right.sourceTitle || right.title);
+}
+
+function importRows(budget, rows, sourceDigest) {
+  if (!rows.length) return;
   const existing = new Map(budget.entries.map(row => [row.id, row]));
   const plans = new Map();
   for (const row of budget.entries) {
@@ -80,11 +87,29 @@ function importRows(budget, rows) {
     if (!plans.has(key)) plans.set(key, []);
     plans.get(key).push(row);
   }
-  const matched = new Set(rows.filter(row => existing.has(row.id)).map(row => row.id));
+  const matched = new Set();
   const pairs = new Map();
+  for (const row of rows) {
+    const exact = existing.get(row.id);
+    if (!exact || (sourceDigest && !sameStatementLine(exact, row))) continue;
+    pairs.set(row.id, exact);
+    matched.add(exact.id);
+  }
+  if (sourceDigest) {
+    const previous = budget.entries.filter(row => row.card === rows[0]?.card &&
+      statementSource(row, rows[0].month) === sourceDigest);
+    for (const row of rows) {
+      if (pairs.has(row.id)) continue;
+      const prior = previous.find(item => !matched.has(item.id) && sameStatementLine(item, row) &&
+        installmentAmount(item, row.month) === row.amount);
+      if (!prior) continue;
+      pairs.set(row.id, prior);
+      matched.add(prior.id);
+    }
+  }
   for (const match of ["name-and-amount", "name", "similar-name"]) {
     for (const row of rows) {
-      if (existing.has(row.id) || pairs.has(row.id)) continue;
+      if (pairs.has(row.id)) continue;
       const candidates = (plans.get(planCycle(row)) || []).filter(item => {
         if (matched.has(item.id)) return false;
         const sameAmount = installmentAmount(item, row.month) === row.amount;
@@ -98,15 +123,30 @@ function importRows(budget, rows) {
     }
   }
 
+  const reservedIds = new Set([...existing.keys(), ...rows.map(row => row.id)]);
   for (const row of rows) {
-    const exact = existing.get(row.id);
-    const samePlan = planKey(row) && exact && planKey(exact) === planKey(row);
-    if (exact && !postedMonths(exact).includes(row.month) && !samePlan) {
+    const prior = pairs.get(row.id);
+    if (prior && !postedMonths(prior).includes(row.month) && prior.id === row.id &&
+        (!planKey(row) || planKey(prior) !== planKey(row))) {
       throw new Error("Bu PDF daha önce farklı bir ekstre ayına kaydedildi.");
     }
-    const prior = exact || pairs.get(row.id);
-    if (!prior) budget.entries.push({ ...row, statementMonths: [row.month] });
-    else if (planKey(row)) mergeInstallment(prior, row);
+    if (!prior) {
+      let id = row.id;
+      if (existing.has(id)) {
+        // A newly recognized row can shift the old PDF's imported row indices.
+        const prefix = id.slice(0, id.lastIndexOf("-") + 1);
+        let index = 1_000_000;
+        while (reservedIds.has(prefix + index)) index++;
+        id = prefix + index;
+        reservedIds.add(id);
+      }
+      budget.entries.push({ ...row, id, statementMonths: [row.month] });
+    } else if (row.kind === "installment" && prior.kind === "expense") {
+      const title = prior.title === prior.sourceTitle ? row.title : prior.title;
+      Object.assign(prior, { kind: row.kind, index: row.index, months: row.months, title, sourceTitle: row.sourceTitle });
+    } else if (planKey(row)) {
+      mergeInstallment(prior, row);
+    }
   }
 }
 
@@ -145,8 +185,9 @@ function saveEntries(budget, data) {
   }
   if (data.import) {
     reassignStatement(budget, data.statement);
-    importRows(budget, data.entries);
+    importRows(budget, data.entries, data.statement.sourceDigest);
     setCardMonth(budget, data.statement, true);
+    reconcileInstallments(budget);
     return;
   }
   for (const row of data.entries) {

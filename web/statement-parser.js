@@ -2,7 +2,8 @@ const MONTHS = "ocak şubat mart nisan mayıs haziran temmuz ağustos eylül eki
 const DATE = String.raw`(\d{1,2}[./]\d{2}(?:[./]\d{2,4})?|\d{1,2}\s+(?:${MONTHS.join("|")})\s+\d{4})`;
 const MONEY = String.raw`(?:\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,3}(?:,\d{3})+\.\d{2}|\d+[.,]\d{2})`;
 const ROW = new RegExp(String.raw`^\s*${DATE}\s+(.+?)\s+([+-]?${MONEY}[+-]?)(?:\s*(?:TL|TRY|₺))?\s*$`, "i");
-const PLAN = /\b(\d{1,2})\s*\/\s*(\d{1,2})\s*$/;
+const ROW_START = new RegExp(String.raw`^\s*${DATE}\s+[^+\d]`, "iu");
+const PLAN = /(?<![\d./])(?:\btaks[iİı]t\s*:?\s*)?\(?\s*(\d{1,3})\s*\/\s*(\d{1,3})\s*\)?(?:\s*\.?\s*taks[iİı]t(?:[iİı])?)?\s*$/i;
 const NUMBERED_PLAN = new RegExp(String.raw`\s+${MONEY}\s*[x×]\s*(\d{1,2})\s*=\s*${MONEY}\s+(\d{1,2})\s*\.\s*taksit\s*$`, "i");
 const CURRENCY = new RegExp(String.raw`\s+${MONEY}\s+(?:TL|TRY|₺|USD|EUR)\s*$`, "i");
 const POINTS = /\s+\d+,\d{3}\s*$/;
@@ -36,9 +37,14 @@ function issuingBank(text) {
 
 function splitPlan(line) {
   const match = PLAN.exec(line);
-  return match ? [line.slice(0, match.index).trimEnd(), Number(match[1]), Number(match[2])] :
-    [line, 1, 1];
+  if (!match) return [line, 1, 1];
+  const index = Number(match[1]);
+  const total = Number(match[2]);
+  return index >= 1 && index <= total && total <= 120 && total > 1
+    ? [line.slice(0, match.index).trimEnd(), index, total] : [line, 1, 1];
 }
+
+export const statementMerchant = name => lower(splitPlan(name)[0]).replace(/\s+/g, "").replace(/[().]/g, "");
 
 function parseRow(line) {
   const [charge, current, length] = splitPlan(line.replace(POINTS, ""));
@@ -70,9 +76,44 @@ function statementDate(text) {
 
 export const statementMonth = text => statementDate(text)?.slice(0, 7) ?? null;
 
+function transactionRows(text) {
+  const lines = text.split("\n");
+  const rows = [];
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    const next = lines[index + 1];
+    const row = parseRow(line);
+    if (!next || !line.trim() || line.includes("\f") || next.includes("\f")) {
+      if (row) rows.push(row);
+      continue;
+    }
+    const [prefix, , total] = splitPlan(next);
+    const continuation = total > 1 && !prefix.trim();
+    if (row && row.total === 1 && continuation) {
+      const combined = parseRow(line.replace(POINTS, "") + " " + next);
+      if (combined?.total > 1) {
+        rows.push(combined);
+        index++;
+        continue;
+      }
+    }
+    if (!row && !ROW_START.test(next)) {
+      // Some PDF extractors move the amount column onto the next line as well.
+      const combined = /^\s*\(?[+\d]/.test(next) ? parseRow(line + " " + next) : null;
+      if (combined?.total > 1) {
+        rows.push(combined);
+        index++;
+        continue;
+      }
+    }
+    if (row) rows.push(row);
+  }
+  return rows;
+}
+
 export function parseStatement(text) {
   const balance = BALANCE.exec(lower(text));
   const closingDate = statementDate(text);
-  return { rows: text.split("\n").map(parseRow).filter(Boolean), closingDate,
+  return { rows: transactionRows(text), closingDate,
     month: closingDate?.slice(0, 7) ?? null, total: balance ? cents(balance[1]) : null, bank: issuingBank(text) };
 }
