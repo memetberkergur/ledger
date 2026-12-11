@@ -365,3 +365,21 @@ test("reimport upgrades a previously missed installment and handles shifted PDF 
   ]);
   assert.deepEqual(installments(state, "2026-12").map(row => row.step), [3]);
 });
+
+test("deleting a statement removes only its card and month and preserves installments in other statements", () => {
+  const state = budget();
+  const manual = { id: "manual", kind: "expense", title: "Manuel", card: card.id, month: november.month,
+    amount: 2000, purchaseDate: "2026-11-02" };
+  state.entries.push(manual);
+  importStatement(state, [november, { ...november, id: november.id.replace(/0$/, "1"),
+    kind: "expense", title: "Market", sourceTitle: "Market" }], 5000, 2000);
+  importStatement(state, [december], 3000, 0);
+  assert.match(bankStatement(state, card, november.month), /data-action="delete-statement"/);
+  applyChange(state, "delete-statement", { card: card.id, month: november.month });
+  applyChange(state, "delete-statement", { card: card.id, month: november.month });
+  assert.deepEqual(state.cardMonths.map(row => row.month), [december.month]);
+  assert.deepEqual(state.entries.map(row => row.id), [card.id, manual.id, november.id]);
+  assert.equal(installments(state, december.month)[0].step, 5);
+  assert.equal(installments(state, "2027-01")[0].step, 6);
+  assert.doesNotMatch(bankStatement(state, card, november.month), /data-action="delete-statement"/);
+});

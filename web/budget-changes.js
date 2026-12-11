@@ -150,6 +150,33 @@ function importRows(budget, rows, sourceDigest) {
   }
 }
 
+function detachStatementRow(budget, row, month) {
+  const recorded = postedMonths(row);
+  setPayment(budget, row.id + ":" + month, false);
+  const kept = recorded.filter(period => period !== month).sort();
+  if (!kept.length) return false;
+  const amount = installmentAmount(row, kept[0]);
+  row.statementMonths = kept;
+  delete row.installmentAmounts?.[month];
+  delete row.statementSources?.[month];
+  row.amount = amount;
+  while (row.month < kept[0]) {
+    row.month = shift(row.month, 1);
+    row.index++;
+  }
+  return true;
+}
+
+function deleteStatement(budget, { card, month }) {
+  const statement = budget.cardMonths.find(item => item.card === card && item.month === month);
+  if (!statement || (statement.total == null && !statement.sourceDigest)) return;
+  budget.entries = budget.entries.filter(row => {
+    if (row.card !== card || !postedMonths(row).includes(month) || (!row.statementMonths && !row.sourceDate)) return true;
+    return detachStatementRow(budget, row, month);
+  });
+  budget.cardMonths = budget.cardMonths.filter(item => item !== statement);
+}
+
 function reassignStatement(budget, statement) {
   if (!statement.sourceDigest) return;
   const from = new Set();
@@ -158,19 +185,7 @@ function reassignStatement(budget, statement) {
     if (!row.card || row.card === statement.card || statementSource(row, statement.month) !== statement.sourceDigest ||
         !recorded.includes(statement.month)) return true;
     from.add(row.card);
-    setPayment(budget, row.id + ":" + statement.month, false);
-    const kept = recorded.filter(month => month !== statement.month).sort();
-    if (!kept.length) return false;
-    const amount = installmentAmount(row, kept[0]);
-    row.statementMonths = kept;
-    delete row.installmentAmounts?.[statement.month];
-    delete row.statementSources?.[statement.month];
-    row.amount = amount;
-    while (row.month < kept[0]) {
-      row.month = shift(row.month, 1);
-      row.index++;
-    }
-    return true;
+    return detachStatementRow(budget, row, statement.month);
   });
   budget.cardMonths = budget.cardMonths.filter(month =>
     !from.has(month.card) || month.month !== statement.month ||
@@ -229,6 +244,7 @@ const changes = {
   entries: saveEntries,
   payment: (budget, data) => setPayment(budget, data.id, data.paid),
   "card-payment": setCardMonth,
+  "delete-statement": deleteStatement,
   delete(budget, { id }) {
     budget.entries = budget.entries.filter(row => row.id !== id);
     budget.payments = budget.payments.filter(key => !key.startsWith(id + ":"));

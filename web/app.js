@@ -244,6 +244,12 @@ const actions = {
     const card = state.entries.find(row => row.id === key);
     sheet(card.title + " Ekstresi · " + monthLabel(month), bankStatement(state, card, month));
   },
+  "delete-statement": async key => {
+    const message = monthLabel(month) + " ekstresi ve bu ekstreye kaydedilen ödeme durumu silinsin mi?";
+    if (!window.confirm(message)) return;
+    await change("delete-statement", { card: key, month }, "Ekstre silindi.");
+    close();
+  },
   "record-card-payment": key => {
     const card = state.entries.find(row => row.id === key);
     const balance = cardBalance(state, key, month);

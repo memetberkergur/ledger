@@ -107,6 +107,8 @@ export function bankStatement(state, card, month) {
     (rows.map(row => line(row.title, [row.category, duration(row)]
       .filter(Boolean).join(" · "), '<b>' + money(row.amount) + '</b>' + editButtons(row), "•"))
       .join("") || empty("Bu ay için ekstre kaydı yok.")) + '</div>' +
+    (balance.importedStatement ? '<button type="button" class="danger statement-payment" data-action="delete-statement" data-id="' +
+      esc(card.id) + '">Ekstreyi sil</button>' : "") +
     (charges.length ? section("Eklenen kart harcamaları", '<div class="list">' + charges.map(row =>
       line(row.title, "", '<b>' + money(row.amount) + '</b>' + editButtons(row), "↗")).join("") + '</div>') : "");
 }
