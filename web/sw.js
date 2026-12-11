@@ -1,4 +1,4 @@
-const CACHE = "ledger-shell-v1.0.2" + "-installment-similarity";
+const CACHE = "ledger-shell-v1.0.2" + "-card-payment-baseline";
 const SHELL = ["/", "/style.css?v=1.0.2", "/app.js?v=1.0.2", "/model.js?v=1.0.2", "/views.js?v=1.0.2", "/forms.js?v=1.0.2",
   "/budget-store.js?v=1.0.2", "/budget-changes.js?v=1.0.2", "/pdf-preview.js?v=1.0.2", "/statement-parser.js?v=1.0.2",
   "/closing-alerts.js?v=1.0.2", "/installments.js?v=1.0.2", "/savings-charts.js?v=1.0.2", "/installment-chart.js?v=1.0.2",

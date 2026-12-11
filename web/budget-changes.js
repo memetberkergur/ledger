@@ -27,20 +27,29 @@ function assignCardChargeMonth(budget, row) {
   row.month = cardChargeMonth(card, row.purchaseDate, statement);
 }
 
-function setCardMonth(budget, data) {
+function setCardMonth(budget, data, importing = false) {
   if (!validMonth(data.month) || !validCents(data.paid) ||
       (data.total != null && !validCents(data.total))) {
     throw new Error("Ekstre ayı veya ödeme tutarı geçersiz.");
   }
-  const entry = budget.cardMonths.find(row => row.card === data.card && row.month === data.month);
-  if (entry) {
-    entry.total = data.total ?? entry.total;
-    entry.paid = data.paid;
+  let target = budget.cardMonths.find(row => row.card === data.card && row.month === data.month);
+  if (!target) {
+    target = { card: data.card, month: data.month, total: null, paid: 0 };
+    budget.cardMonths.push(target);
+  }
+  target.total = data.total ?? target.total;
+  const balancePayment = target.balancePayment ?? 0;
+  const historicalPaid = target.historicalPaid ?? (target.paid || 0);
+  if (importing) {
+    // A PDF reports payment history. Preserve any later payment already recorded in Ledger.
+    target.paid = balancePayment ? Math.max(target.paid, data.paid) : data.paid;
+    target.historicalPaid = target.paid - balancePayment;
   } else {
-    budget.cardMonths.push({ card: data.card, month: data.month, total: data.total ?? null, paid: data.paid });
+    target.paid = data.paid;
+    target.historicalPaid = historicalPaid;
+    target.balancePayment = Math.max(0, data.paid - historicalPaid);
   }
   if (data.sourceDigest) {
-    const target = entry || budget.cardMonths[budget.cardMonths.length - 1];
     target.sourceDigest = data.sourceDigest;
     if (validDate(data.closingDate) && data.closingDate.slice(0, 7) === data.month) {
       target.closingDate = data.closingDate;
@@ -137,13 +146,24 @@ function saveEntries(budget, data) {
   if (data.import) {
     reassignStatement(budget, data.statement);
     importRows(budget, data.entries);
-    setCardMonth(budget, data.statement);
+    setCardMonth(budget, data.statement, true);
     return;
   }
   for (const row of data.entries) {
     const index = budget.entries.findIndex(item => item.id === row.id);
-    if (index < 0) budget.entries.push(row);
-    else budget.entries[index] = row;
+    if (index < 0) {
+      budget.entries.push(row);
+      continue;
+    }
+    const previous = budget.entries[index];
+    if (row.kind === "card" && (previous.amount !== row.amount || previous.month !== row.month)) {
+      for (const statement of budget.cardMonths) {
+        if (statement.card !== row.id) continue;
+        statement.historicalPaid = statement.paid || 0;
+        statement.balancePayment = 0;
+      }
+    }
+    budget.entries[index] = row;
   }
 }
 

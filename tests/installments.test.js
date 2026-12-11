@@ -4,7 +4,7 @@ import { monthlyInstallmentLoad } from "../web/installment-chart.js";
 import { parseStatement } from "../web/statement-parser.js";
 import { applyChange } from "../web/budget-changes.js";
 import { reconcileInstallments } from "../web/installments.js";
-import { cardBalance, period, statementRows } from "../web/model.js";
+import { cardBalance, period, remaining, statementRows } from "../web/model.js";
 import { banking, bankStatement, home, records } from "../web/views.js";
 
 const card = { kind: "card", id: "qnb", title: "QNB Kart", bank: "QNB", month: "2026-11", amount: 0, limit: 50000 };
@@ -291,4 +291,40 @@ test("similar names cannot merge charges with different amounts or two rows in o
   importStatement(sameStatement, [first, anotherPurchase]);
   reconcileInstallments(sameStatement);
   assert.equal(installments(sameStatement, "2026-12").length, 2);
+});
+
+test("imported payment history does not reduce the opening card balance twice", () => {
+  const state = budget();
+  state.entries[0].amount = 3_000_000;
+  const month = november.month;
+  const currentDebt = () => remaining(state, state.entries[0], month);
+  const statement = () => cardBalance(state, card.id, month);
+  importStatement(state, [november], 4_000_000, 1_500_000);
+  assert.equal(currentDebt(), 3_000_000);
+  assert.equal(statement().closing, 2_500_000);
+
+  applyChange(state, "card-payment", { card: card.id, month, paid: 2_000_000 });
+  assert.equal(currentDebt(), 2_500_000);
+  assert.equal(statement().closing, 2_000_000);
+  importStatement(state, [november], 4_000_000, 1_500_000);
+  assert.equal(currentDebt(), 2_500_000);
+  assert.equal(statement().closing, 2_000_000);
+
+  applyChange(state, "entries", { entries: [{ ...state.entries[0], amount: 2_500_000 }] });
+  assert.equal(currentDebt(), 2_500_000);
+  applyChange(state, "card-payment", { card: card.id, month, paid: 2_100_000 });
+  assert.equal(currentDebt(), 2_400_000);
+});
+
+test("legacy statement payments become history and correcting new payments reverses the balance change", () => {
+  const state = budget();
+  state.entries[0].amount = 3_000_000;
+  const month = november.month;
+  state.cardMonths.push({ card: card.id, month, total: 4_000_000, paid: 1_500_000 });
+  const currentDebt = () => remaining(state, state.entries[0], month);
+  assert.equal(currentDebt(), 3_000_000);
+  applyChange(state, "card-payment", { card: card.id, month, paid: 2_000_000 });
+  assert.equal(currentDebt(), 2_500_000);
+  applyChange(state, "card-payment", { card: card.id, month, paid: 1_500_000 });
+  assert.equal(currentDebt(), 3_000_000);
 });

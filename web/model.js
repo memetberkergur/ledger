@@ -103,15 +103,14 @@ export function statementRows(outgoing, cardId, month) {
     (row.kind !== "installment" || postedMonths(row).includes(month)));
 }
 
-export function cardBalance(state, card, until, from = until) {
+export function cardBalance(state, card, until) {
   const linked = state.entries.filter(row => row.card === card);
   const metadata = new Map((state.cardMonths || []).filter(row => row.card === card)
     .map(row => [row.month, row]));
   const ticks = new Set(state.payments);
   const first = [until, ...metadata.keys(), ...linked.map(row => row.month)].sort()[0];
-  let paidSince = 0;
   let current = { card, opening: 0, newDue: 0, due: 0, paid: 0, closing: 0, pastDue: 0,
-    hasStatement: false, importedStatement: false, paidSince: 0 };
+    hasStatement: false, importedStatement: false };
   for (let month = first; month <= until; month = shift(month, 1)) {
     const rows = statementRows(linked, card, month).map(row => ({
       amount: amountFor(row, serial(month) - serial(row.month), month),
@@ -125,17 +124,18 @@ export function cardBalance(state, card, until, from = until) {
     const newDue = Math.max(0, due - opening);
     const marked = rows.reduce((sum, row) => sum + (row.paid ? row.amount : 0), 0);
     const paid = detail?.paid ?? marked;
-    if (month >= from) paidSince += paid;
     current = { card, opening, newDue, due, paid, closing: Math.max(0, due - paid),
       pastDue: Math.max(0, Math.min(opening, due) - paid),
-      hasStatement: rows.length > 0 || importedStatement, importedStatement, paidSince };
+      hasStatement: rows.length > 0 || importedStatement, importedStatement };
   }
   return current;
 }
 
 export function remaining(state, entry, until = currentMonth()) {
   if (entry.kind === "card") {
-    return Math.max(0, entry.amount - cardBalance(state, entry.id, until, entry.month).paidSince);
+    const paid = (state.cardMonths || []).reduce((total, statement) =>
+      statement.card === entry.id && statement.month <= until ? total + (statement.balancePayment || 0) : total, 0);
+    return Math.max(0, entry.amount - paid);
   }
   const paid = state.payments.reduce((total, key) => {
     const [record, month] = key.split(":");
